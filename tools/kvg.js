@@ -26,8 +26,8 @@ function parsePath(d) {
   }
   return pts;
 }
-function loadKVG(ch) {
-  const f = path.join(kvgDir, ch.codePointAt(0).toString(16).padStart(5, '0') + '.svg');
+function loadKVG(ch, variant) {
+  const f = path.join(kvgDir, ch.codePointAt(0).toString(16).padStart(5, '0') + (variant ? '-' + variant : '') + '.svg');
   const svg = fs.readFileSync(f, 'utf8');
   return [...svg.matchAll(/<path[^>]*\sd="([^"]+)"/g)].map((m) => parsePath(m[1]));
 }

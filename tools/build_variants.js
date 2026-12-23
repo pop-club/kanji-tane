@@ -1,6 +1,7 @@
 // よくある書き方の手本（KanjiVG の筆画を書きかえたもの）を作る
 //  五: 2画目を下の横線の近くまでまっすぐ伸ばし、3画目を2画目より少し左から始める形。
 //      この形で書くと 王 に読まれやすかった（実際の書き方の記録で確認）。
+//  遜遡謎餌餅: 許容字形（下の別ブロック）。
 // 全体の検証: 小学校の字3078サンプルで判定は変わらず、記録した五7つは まちがい0（正解5・書き直し2）
 // usage: node tools/build_variants.js <kanjivg/kanji> vendor/kanjivg-refs/kvg-refs-variants.js
 'use strict';
@@ -22,6 +23,11 @@ const list = [];
     const f = R.features(K.distort([b[0], v2, v3, s4], 1), box).map((s) => s.map((p) => [Math.round(p[0]), Math.round(p[1])]));
     list.push(['五', 4, f]);
   }
+}
+// 遜・遡・謎・餌・餅: 常用漢字表の許容字形（KanjiVG の Hyougai の形。標準より1画少ない）
+for (const ch of '遜遡謎餌餅') {
+  const p = R.makePattern(ch, K.loadKVG(ch, 'Hyougai'), box);
+  list.push([ch, p[1], p[2].map((s) => s.map((q) => [Math.round(q[0]), Math.round(q[1])]))]);
 }
 fs.writeFileSync(out, '/*\n * よくある書き方の手本（tools/build_variants.js で作成）\n * KanjiVG (c) Ulrich Apel の筆画データを書きかえて作成。CC BY-SA 3.0\n */\n' +
   'window.POPKANJI_KVG_REFS = (window.POPKANJI_KVG_REFS || []).concat(' + JSON.stringify(list) + ');\n');
