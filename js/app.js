@@ -663,6 +663,7 @@
     it.pi = i; it.mq.state.cur = i;
     paintWord();
     var q = it.parts[i], k = pad.size() / (q.size || pad.size());
+    pad.setGhost(q.ghost, q.ghostSize);
     pad.setStrokes(q.strokes ? q.strokes.map(function (st) { return st.map(function (pt) { return [pt[0] * k, pt[1] * k]; }); }) : []);
     showCount(pad.strokes().length); updateAnswerBtn();
   }
@@ -735,14 +736,14 @@
     var it = cur(), n = session.items.length, k = KANJI[it.ch];
     answered = false; pending = null; practicing = false; practiceBusy = false;
     pad.setGuide(null); pad.setInk(null); $('tPad').classList.remove('ok', 'ng');
-    $('tFb').classList.remove('practicing'); document.body.classList.remove('practicing');
+    $('tFb').classList.remove('practicing'); document.body.classList.remove('practicing', 'retrying');
     $('tNum').textContent = (session.idx + 1) + ' / ' + n;
     $('tProg').style.width = (100 * session.idx / n) + '%';
     $('tLabel').textContent = it.again ? K('もう[一度:いちど]：さっき [間違:まちが]えた [漢字:かんじ]だよ') :
       session.mode === 'review' ? K('[復習:ふくしゅう]：[四角:しかく]に [入:はい]る [漢字:かんじ]を [書:か]こう') : K(GRADE_NAME[testGrade(k)]) + K('：[四角:しかく]に [入:はい]る [漢字:かんじ]を [書:か]こう');
     $('tLabel').classList.toggle('again', !!it.again);
     if (it.parts) {
-      it.pi = 0; it.parts.forEach(function (p) { p.strokes = null; p.res = null; p.ok = false; p.thumb = ''; }); it.mq.state.cur = 0;
+      it.pi = 0; it.parts.forEach(function (p) { p.strokes = null; p.ghost = null; p.res = null; p.ok = false; p.thumb = ''; }); it.mq.state.cur = 0;
       if (!it.again && session.mode !== 'review') $('tLabel').textContent = K(GRADE_NAME[testGrade(k)]) + K('：[四角:しかく]に [入:はい]る [言葉:ことば]を [書:か]こう（') + it.parts.length + K('[字:じ]）');
     }
     $('tWordNav').hidden = true;
@@ -751,7 +752,7 @@
     $('tHint').hidden = true;
     $('tFb').hidden = true; $('tFb').innerHTML = '';
     $('tControls').hidden = false; $('tNextRow').hidden = true; $('tSkip').hidden = false;
-    pad.lock(false); pad.clear();
+    pad.setGhost(null); pad.lock(false); pad.clear();
     showCount(0);
     updateAnswerBtn();
     window.scrollTo(0, 0);
@@ -798,6 +799,8 @@
   function feedback(kind, verdict, detail, withInfo, misjudge, order) {
     var it = cur();
     var showAns = kind !== 'retry';   // 書き直しのときは答えを見せない
+    if (showAns) pad.setGhost(null);
+    document.body.classList.toggle('retrying', !showAns);
     var html = '<div class="fb ' + kind + '" role="status"><div class="head">' + (showAns ? '<span class="ans' + (it.parts ? ' word' : '') + '">' + esc(it.parts ? it.word : it.ch) + '</span>' : '') + '<div><div class="verdict">' + verdict + '</div>' +
       (detail || order ? '<div>' + (detail || '') + (order ? ' <button type="button" class="orderbtn" id="tOrderBtn">▶ ' + K('[書:か]き[順:じゅん]を [見:み]る') + '</button>' : '') + '</div>' : '') + '</div></div>' + (withInfo ? infoDl(it.ch) : '') +
       (kind === 'wrong' || kind === 'recog' ? '<button class="btn practice" id="tPractice">✏️ ' + K('お[手本:てほん]を [見:み]て [練習:れんしゅう]する') + '</button><div class="pmsg" id="tPmsg" aria-live="polite"></div>' : '') +
@@ -951,7 +954,7 @@
   var practiceOk = 0, practiceBusy = false;
   function startPractice() {
     practicing = true; practiceOk = 0; practiceBusy = false;
-    pad.setGuide(cur().ch);
+    pad.setGhost(null); pad.setGuide(cur().ch);
     pad.lock(false); pad.clear();
     $('tControls').hidden = false;
     $('tPmsg').textContent = K('うすい お[手本:てほん]を なぞって [書:か]いてみよう');
@@ -989,6 +992,8 @@
     }
     updateAnswerBtn();
   }
+  // 書き直し：いまの線を うすく残して、枠をあける
+  function keepAsGhost(p) { p.setGhost(p.strokes()); p.clear(); }
   // 画面で書いた字の判定。画数が標準とちがう字は正解にしない
   function judgeWritten(cands, ch, strokes) { return R.judge(cands, ch, { std: STD_STROKES[ch], strokes: strokes }); }
   $('tUndo').onclick = function () { pad.undo(); };
@@ -1011,20 +1016,20 @@
       if (it.peeked) pending = 'recog';   // 書き順を見たあとの正解は 記録に入れない
     } else if (mismatch && !it.strokeHinted) {
       it.strokeHinted = true;
-      feedback('retry', std + K('[画:かく]で [書:か]いてみよう'), K('[今:いま]は ') + n + K('[画:かく] だったよ。1[画:かく]ずつ [離:はな]して [書:か]こう。'), false, false, [it.ch]);
-      pad.clear();
+      feedback('retry', std + K('[画:かく]で [書:か]こう（[今:いま]') + n + K('[画:かく]）'), n < std ? K('1[画:かく]ずつ [離:はな]そう') : '', false, false, [it.ch]);
+      keepAsGhost(pad);
     } else if (j.reason === 'strokes') {
       // 形は合っていても画数がちがう：正解にはせず書き直し。何回か続いたら、まちがいにも正解にもしない
       if (it.tries < MAX_RETRY) {
-        feedback('retry', std + K('[画:かく]で [書:か]いてみよう'), K('[今:いま]は ') + n + K('[画:かく] だったよ。1[画:かく]ずつ [離:はな]して [書:か]こう。'), false, false, [it.ch]);
-        pad.clear();
+        feedback('retry', std + K('[画:かく]で [書:か]こう（[今:いま]') + n + K('[画:かく]）'), n < std ? K('1[画:かく]ずつ [離:はな]そう') : '', false, false, [it.ch]);
+        keepAsGhost(pad);
       } else {
         feedback('recog', K('[画数:かくすう]が [合:あ]わなかったよ'), K('[正:ただ]しくは ') + std + K('[画:かく]。[間違:まちが]いには しません。[答:こた]えは この [漢字:かんじ]です。'), true, false);
         finishItem('recog');
       }
     } else if (j.result === 'retry' && it.tries < MAX_RETRY) {
       feedback('retry', K('もう[一度:いちど] ていねいに [書:か]いてね'), K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false);
-      pad.clear();
+      keepAsGhost(pad);
       $('tHint').hidden = true;
     } else if (j.result === 'retry') {
       feedback('recog', K('[読:よ]み[取:と]れませんでした'), K('[間違:まちが]いには しません。[答:こた]えは この [漢字:かんじ]です。'), true, false);
@@ -1074,14 +1079,14 @@
       if (it.peeked) pending = 'recog';   // applyRec で 出題の字も 'recog' になる
     } else if (it.tries < MAX_RETRY && bad.every(function (q) { return q.res === 'retry' || (q.mismatch && !q.hinted); })) {
       // 読み取りにくかった字・画数がちがった字だけ、もう一度書く（書けた字はそのまま）
-      bad.forEach(function (q) { if (q.mismatch) q.hinted = true; q.thumb = ''; q.strokes = null; });
+      bad.forEach(function (q) { if (q.mismatch) q.hinted = true; q.thumb = ''; q.ghost = q.strokes; q.ghostSize = q.size; q.strokes = null; });
       it.pi = it.parts.indexOf(bad[0]); it.mq.state.cur = it.pi;
       paintWord();
       var hinted = bad.filter(function (q) { return q.mismatch; });
       var hint = hinted.map(function (q) { return (it.parts.indexOf(q) + 1) + K('[字:じ][目:め]は ') + STD_STROKES[q.ch] + K('[画:かく]'); }).join('、');
       var orderChars = hinted.map(function (q) { return q.ch; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
       feedback('retry', names(bad) + K('を もう[一度:いちど] ていねいに [書:か]いてね'), hint ? hint + K('で [書:か]いてみよう') : K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false, orderChars.length ? orderChars : null);
-      pad.clear(); showCount(0); updateAnswerBtn();
+      pad.setGhost(bad[0].ghost, bad[0].ghostSize); pad.clear(); showCount(0); updateAnswerBtn();
     } else if (bad.every(function (q) { return q.res === 'retry'; })) {
       var short_ = bad.some(function (q) { return q.reason === 'strokes'; });
       feedback('recog', short_ ? K('[画数:かくすう]が [合:あ]わなかったよ') : K('[読:よ]み[取:と]れませんでした'), K('[間違:まちが]いには しません。[答:こた]えは この [言葉:ことば]です。'), true, false);
@@ -1305,7 +1310,7 @@
     $('dMsg').textContent = step.key === 'trace' ? K('うすい [字:じ]を なぞって [書:か]こう。[書:か]き[順:じゅん]に [気:き]を つけてね') :
       step.key === 'copy' ? K('[左:ひだり]の お[手本:てほん]を [見:み]ながら [書:か]こう') : K('お[手本:てほん]を [見:み]ないで [書:か]けるかな？');
     $('dMsg').className = 'dmsg';
-    dpad.setGuide(step.key === 'trace' ? it.ch : null); dpad.setInk(null); dpad.lock(false); dpad.clear();
+    dpad.setGuide(step.key === 'trace' ? it.ch : null); dpad.setInk(null); dpad.lock(false); dpad.setGhost(null); dpad.clear();
     $('dPad').classList.remove('ok', 'ng');
     dShowCount(0); dUpdateBtns();
   }
@@ -1401,7 +1406,7 @@
       var msg = std && n !== std ? std + K('[画:かく]で [書:か]いてみよう（[今:いま]は ') + n + K('[画:かく]）') : K('おしい！ もう[一度:いちど] [書:か]いてみよう');
       // 見ないで書くとき、2回うまくいかなかったら お手本を見せる（見たあとも、見ないで書けるまで続ける）
       if (step.key === 'recall' && !it.peek && it.misses >= 2) { it.peek = true; dShowStep(); msg = K('お[手本:てほん]を [見:み]て、もう[一度:いちど] [書:か]いてみよう'); }
-      else dpad.clear();
+      else keepAsGhost(dpad);
       $('dMsg').textContent = msg; $('dMsg').className = 'dmsg ng';
       dUpdateBtns();
     }

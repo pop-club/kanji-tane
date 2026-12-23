@@ -124,7 +124,7 @@ async function main() {
     check('前提: 4画に分けた 大 も、読み取りの1位は 大', top === '大', top);
     for (let i = 1; i <= 2; i++) {
       const fb = await answer(page, extra);
-      check(`テスト ${i}回目: 正解にせず、画数を伝えて書き直し`, fb.includes('3かくで かいてみよう') && !fb.includes('せいかい'), fb.slice(0, 60));
+      check(`テスト ${i}回目: 正解にせず、画数を伝えて書き直し`, fb.includes('3かくで かこう') && !fb.includes('せいかい'), fb.slice(0, 60));
     }
     const fb = await answer(page, extra);
     check('テスト 3回目: 正解にも不正解にもしない', fb.includes('かくすうが あわなかった'), fb.slice(0, 60));

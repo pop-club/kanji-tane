@@ -15,6 +15,7 @@
     var ctx = cv.getContext('2d');
     var strokes = [], cur = null, activeId = null, penSeen = false, size = 0, locked = false;
     var guide = null;   // うすく表示するお手本の字
+    var ghost = [];     // 書き直す前の線（うすく表示するだけ。判定や画数には入れない）
     var ink = null;     // 線の色を一時的に変える（練習で書けたとき 緑 など）
 
     function resize() {
@@ -22,7 +23,8 @@
       if (!r.width) return;
       if (size && r.width !== size) {
         var k = r.width / size;
-        strokes = strokes.map(function (st) { return st.map(function (p) { return [p[0] * k, p[1] * k]; }); });
+        var scale = function (st) { return st.map(function (p) { return [p[0] * k, p[1] * k]; }); };
+        strokes = strokes.map(scale); ghost = ghost.map(scale);
       }
       size = r.width;
       cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
@@ -52,6 +54,7 @@
       }
       ctx.strokeStyle = ink ? cssVar(ink) : cssVar('--stroke'); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.lineWidth = Math.max(6, size / 40);
+      if (ghost.length) { ctx.save(); ctx.globalAlpha = 0.2; ghost.forEach(line); ctx.restore(); }
       strokes.forEach(line);
       if (cur) line(cur);
       if (opts.onChange) opts.onChange(strokes.length + (cur ? 1 : 0));
@@ -100,6 +103,12 @@
       setStrokes: function (list) { strokes = (list || []).map(function (st) { return st.map(function (q) { return q.slice(); }); }); cur = null; redraw(); },
       undo: function () { strokes.pop(); redraw(); },
       lock: function (v) { locked = !!v; pad.classList.toggle('locked', locked); },
+      // うすく残す線。size は その線を書いたときの枠の大きさ
+      setGhost: function (list, from) {
+        var k = from ? size / from : 1;
+        ghost = (list || []).map(function (st) { return st.map(function (q) { return [q[0] * k, q[1] * k]; }); });
+        redraw();
+      },
       setGuide: function (ch) { guide = ch || null; redraw(); },
       setInk: function (v) { ink = v || null; redraw(); },
       // 判定用：256 座標に変換した筆跡（記録用）
