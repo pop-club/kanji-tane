@@ -115,7 +115,7 @@
 
   /*
    * 出題漢字との照合。認識失敗と書き間違いを区別する。
-   *  - "correct": 1位が出題漢字（opts.std と opts.strokes を渡したときは、画数も標準と同じ）
+   *  - "correct": 1位が出題漢字（opts.std と opts.strokes を渡したときは、画数も strokeOk であること）
    *               1位でも画数がちがえば "retry"（reason: 'strokes'）
    *  - "retry":   出題漢字が上位にあり、1位との距離比が ratio 以下（正解候補）。
    *               書き直しを促す。不正解として記録しない。
@@ -124,6 +124,11 @@
    * 似た字の書き間違いを正解にしてしまう（tools/pairs.js の検証結果）。
    * ratio=1.25 は tools/threshold.js の検証で決めた値。
    */
+  // 常用漢字表で 許容字体が認められている5字（しんにょうの点が1つ・しょくへんが「食」の形）。
+  // この5字だけ、標準より1画少ない数も正しい画数にする。他の字へは広げない（中山の決定 2026-12-24）
+  var KYOYO = '遜遡謎餌餅';
+  function strokeOk(ch, std, n) { return n === std || (n === std - 1 && KYOYO.indexOf(ch) >= 0); }
+
   function judge(candidates, answer, opts) {
     opts = opts || {};
     var ratio = opts.ratio || 1.25;
@@ -131,7 +136,7 @@
     var rank = -1;
     for (var i = 0; i < candidates.length; i++) if (candidates[i].char === answer) { rank = i; break; }
     if (rank === 0) {
-      if (opts.std && opts.strokes !== opts.std) return { result: 'retry', rank: 0, reason: 'strokes' };
+      if (opts.std && !strokeOk(answer, opts.std, opts.strokes)) return { result: 'retry', rank: 0, reason: 'strokes' };
       return { result: 'correct', rank: 0 };
     }
     var r = rank > 0 ? candidates[rank].score / candidates[0].score : Infinity;
@@ -189,7 +194,7 @@
   function setUserStrict(v) { userStrict = !!v; }
 
   var api = {
-    recognize: recognize, judge: judge, resample: resample, features: features,
+    recognize: recognize, judge: judge, strokeOk: strokeOk, resample: resample, features: features,
     setCandidateSet: setCandidateSet, setStrokePenalty: setStrokePenalty, setUserWeight: setUserWeight, setUserStrict: setUserStrict,
     makePattern: makePattern, addPatterns: addPatterns, clearPatterns: clearPatterns,
     setExtras: setExtras, setUseExtras: setUseExtras, setReplaced: setReplaced,
