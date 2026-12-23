@@ -886,7 +886,7 @@
     try {
       if (strokes.length) {
         cands = R.recognize(strokes, { width: 256, height: 256 }, 10);
-        judged = R.judge(cands, it.ch);
+        judged = judgeWritten(cands, it.ch, strokes.length);
       }
     } catch (e) {}
     var mp = it.parts ? it.parts.filter(function (p) { return p.main; })[0] : null;
@@ -967,7 +967,7 @@
     if (practiceBusy) return;
     var it = cur(), padEl = $('tPad');
     var cands = R.recognize(pad.strokes(), { width: pad.size(), height: pad.size() }, 10);
-    var ok = R.judge(cands, it.ch).result === 'correct';
+    var j = judgeWritten(cands, it.ch, pad.strokes().length), ok = j.result === 'correct';
     padEl.classList.remove('ok', 'ng'); void padEl.offsetWidth;
     if (ok) {
       practiceOk++;
@@ -983,12 +983,14 @@
       }, 1400);
     } else {
       padEl.classList.add('ng');
-      $('tPmsg').textContent = K('おしい！ お[手本:てほん]を よく [見:み]て [書:か]こう');
+      $('tPmsg').textContent = j.reason === 'strokes' ? STD_STROKES[it.ch] + K('[画:かく]で [書:か]いてみよう（[今:いま]は ') + pad.strokes().length + K('[画:かく]）') : K('おしい！ お[手本:てほん]を よく [見:み]て [書:か]こう');
       $('tPmsg').className = 'pmsg ng';
       setTimeout(function () { padEl.classList.remove('ng'); }, 600);
     }
     updateAnswerBtn();
   }
+  // 画面で書いた字の判定。画数が標準とちがう字は正解にしない
+  function judgeWritten(cands, ch, strokes) { return R.judge(cands, ch, { std: STD_STROKES[ch], strokes: strokes }); }
   $('tUndo').onclick = function () { pad.undo(); };
   $('tClear').onclick = function () { pad.clear(); };
   $('tAnswer').onclick = function () {
@@ -998,7 +1000,7 @@
     var it = cur();
     if (it.parts) { answerWord(it); return; }
     var cands = R.recognize(pad.strokes(), { width: pad.size(), height: pad.size() }, 10);
-    var j = R.judge(cands, it.ch);
+    var j = judgeWritten(cands, it.ch, pad.strokes().length);
     it.tries++;
     // 画数がちがうと読み取れないことが多い（例: 五の2画目と3画目をつなげる）。
     // 1回めは画数のヒントを出して書き直し、2回めも画数がちがえば理由を伝えてまちがいにする。
@@ -1011,6 +1013,15 @@
       it.strokeHinted = true;
       feedback('retry', std + K('[画:かく]で [書:か]いてみよう'), K('[今:いま]は ') + n + K('[画:かく] だったよ。1[画:かく]ずつ [離:はな]して [書:か]こう。'), false, false, [it.ch]);
       pad.clear();
+    } else if (j.reason === 'strokes') {
+      // 形は合っていても画数がちがう：正解にはせず書き直し。何回か続いたら、まちがいにも正解にもしない
+      if (it.tries < MAX_RETRY) {
+        feedback('retry', std + K('[画:かく]で [書:か]いてみよう'), K('[今:いま]は ') + n + K('[画:かく] だったよ。1[画:かく]ずつ [離:はな]して [書:か]こう。'), false, false, [it.ch]);
+        pad.clear();
+      } else {
+        feedback('recog', K('[画数:かくすう]が [合:あ]わなかったよ'), K('[正:ただ]しくは ') + std + K('[画:かく]。[間違:まちが]いには しません。[答:こた]えは この [漢字:かんじ]です。'), true, false);
+        finishItem('recog');
+      }
     } else if (j.result === 'retry' && it.tries < MAX_RETRY) {
       feedback('retry', K('もう[一度:いちど] ていねいに [書:か]いてね'), K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false);
       pad.clear();
@@ -1050,8 +1061,8 @@
     var tops = [];
     it.parts.forEach(function (q) {
       if (q.ok) return;
-      var c = R.recognize(q.strokes, { width: q.size, height: q.size }, 10), j = R.judge(c, q.ch);
-      q.res = j.result; q.seenAs = j.seenAs; q.ok = j.result === 'correct';
+      var c = R.recognize(q.strokes, { width: q.size, height: q.size }, 10), j = judgeWritten(c, q.ch, q.strokes.length);
+      q.reason = j.reason; q.res = j.result; q.seenAs = j.seenAs; q.ok = j.result === 'correct';
       var std = STD_STROKES[q.ch]; q.mismatch = !!std && q.strokes.length !== std;
       if (q.main) it.top = c.slice(0, 5).map(function (x) { return x.char; }).join('');
     });
@@ -1072,7 +1083,8 @@
       feedback('retry', names(bad) + K('を もう[一度:いちど] ていねいに [書:か]いてね'), hint ? hint + K('で [書:か]いてみよう') : K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false, orderChars.length ? orderChars : null);
       pad.clear(); showCount(0); updateAnswerBtn();
     } else if (bad.every(function (q) { return q.res === 'retry'; })) {
-      feedback('recog', K('[読:よ]み[取:と]れませんでした'), K('[間違:まちが]いには しません。[答:こた]えは この [言葉:ことば]です。'), true, false);
+      var short_ = bad.some(function (q) { return q.reason === 'strokes'; });
+      feedback('recog', short_ ? K('[画数:かくすう]が [合:あ]わなかったよ') : K('[読:よ]み[取:と]れませんでした'), K('[間違:まちが]いには しません。[答:こた]えは この [言葉:ことば]です。'), true, false);
       finishItem('recog');
     } else {
       var wrong = bad.filter(function (q) { return q.res !== 'retry'; });
@@ -1366,8 +1378,8 @@
     if (dBusy || !ready || !dpad.strokes().length) return;
     var it = dCur(), step = DSTEPS[it.step], padEl = $('dPad');
     var cands = R.recognize(dpad.strokes(), { width: dpad.size(), height: dpad.size() }, 10);
-    var ok = R.judge(cands, it.ch).result === 'correct';
     var std = STD_STROKES[it.ch], n = dpad.strokes().length;
+    var ok = judgeWritten(cands, it.ch, n).result === 'correct';
     padEl.classList.remove('ok', 'ng'); void padEl.offsetWidth;
     if (ok) {
       dBusy = true; dpad.setInk('--ok'); dpad.lock(true); padEl.classList.add('ok');
