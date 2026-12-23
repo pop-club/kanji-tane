@@ -115,7 +115,8 @@
 
   /*
    * 出題漢字との照合。認識失敗と書き間違いを区別する。
-   *  - "correct": 1位が出題漢字
+   *  - "correct": 1位が出題漢字（opts.std と opts.strokes を渡したときは、画数も標準と同じ）
+   *               1位でも画数がちがえば "retry"（reason: 'strokes'）
    *  - "retry":   出題漢字が上位にあり、1位との距離比が ratio 以下（正解候補）。
    *               書き直しを促す。不正解として記録しない。
    *  - "wrong":   はっきり別の字と認識された（seenAs に1位の字）
@@ -129,7 +130,10 @@
     if (!candidates.length) return { result: 'retry', rank: -1, reason: 'empty' };
     var rank = -1;
     for (var i = 0; i < candidates.length; i++) if (candidates[i].char === answer) { rank = i; break; }
-    if (rank === 0) return { result: 'correct', rank: 0 };
+    if (rank === 0) {
+      if (opts.std && opts.strokes !== opts.std) return { result: 'retry', rank: 0, reason: 'strokes' };
+      return { result: 'correct', rank: 0 };
+    }
     var r = rank > 0 ? candidates[rank].score / candidates[0].score : Infinity;
     if (r <= ratio) return { result: 'retry', rank: rank, ratio: r, seenAs: candidates[0].char };
     return { result: 'wrong', rank: rank, ratio: r, seenAs: candidates[0].char };
@@ -170,7 +174,7 @@
   function setCandidateSet(chars) {
     if (!base) base = KC.refPatterns;
     candidateSet = null;
-    if (chars) { candidateSet = {}; for (var i = 0; i < chars.length; i++) candidateSet[chars[i]] = true; }
+    if (chars) { candidateSet = {}; Array.from(chars).forEach(function (c) { candidateSet[c] = true; }); }
     rebuild();
     return base.filter(function (p) { return !candidateSet || candidateSet[p[0]]; }).length;
   }
@@ -178,7 +182,7 @@
   function clearPatterns() { extras = []; rebuild(); }
   function setExtras(list) { extras = list.slice(); rebuild(); return extras.length; }
   function setUseExtras(v) { useExtras = !!v; rebuild(); }
-  function setReplaced(chars) { replaced = {}; for (var i = 0; i < chars.length; i++) replaced[chars[i]] = true; rebuild(); }
+  function setReplaced(chars) { replaced = {}; Array.from(chars).forEach(function (c) { replaced[c] = true; }); rebuild(); }
 
   function setStrokePenalty(v) { strokePenalty = v; }
   function setUserWeight(v) { userWeight = v; }
