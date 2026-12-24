@@ -522,6 +522,10 @@ body.practicing #tNextRow { position: static; }
 .prose ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; }
 .msg { font-size: .9rem; min-height: 1.4em; }
 /* 学習データ：保存の保護・保護者向けの記録 */
+.more summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .9rem; }
+.more summary::before { content: "▸"; }
+.more[open] summary::before { content: "▾"; }
+.more p, .more ul, .more .row { margin-top: 8px; font-size: .9rem; }
 .dremind { background: var(--retry-bg); color: var(--ink); border-left: 4px solid var(--retry); border-radius: 8px; padding: 8px 12px; font-size: .9rem; }
 #v-data { display: flex; flex-direction: column; gap: 16px; }
 #v-data[hidden] { display: none; }
@@ -532,7 +536,6 @@ body.practicing #tNextRow { position: static; }
 .dtab th { color: var(--muted); font-weight: normal; font-size: .8rem; }
 .dtab .nw { white-space: nowrap; }
 .dtab .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.dtab .zero td { color: var(--muted); }
 .dbar { display: block; height: 10px; border-radius: 5px; background: var(--sky-soft); overflow: hidden; }
 .dbar i { display: block; height: 100%; background: var(--ok); }
 .dtab .kj { font-family: var(--font-kanji); font-size: 1.35rem; line-height: 1.2; }
@@ -820,28 +823,31 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
     <div class="card prose">
       <div class="row" style="justify-content:space-between"><h1 data-k="[学習:がくしゅう] データ">がくしゅう データ</h1><a class="back" href="#home" role="button" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" data-k="もどる">もどる</a></div>
       <p id="dState"></p>
-      <p id="dPersist"></p>
-      <p class="dremind" id="dRemind" role="note" hidden>しばらく書き出していません。端末の空き容量が少ないときや、長い間このアプリを開かなかったときに、ブラウザが記録を消してしまうことがあります。ときどき「ファイルに書き出す」で控えを作ってください。</p>
-      <p id="dLastExp"></p>
-      <p>学習の記録は、この端末のブラウザの中だけに保存されています。別の端末に移すときや、念のための控えには、ファイルに書き出してください。</p>
+      <p class="dremind" id="dRemind" role="note" hidden>ときどき「ファイルに書き出す」で控えを作ると安心です。</p>
+      <p class="sub" id="dLastExp"></p>
       <div class="row">
         <button class="btn small" id="dExport">ファイルに書き出す</button>
         <label class="btn small" for="dImport" style="cursor:pointer">ファイルから読み込む</label>
         <input type="file" id="dImport" accept="application/json,.json" hidden>
       </div>
-      <div class="row">
-        <button class="btn small" id="dReset">学習の記録をすべて消す</button>
-      </div>
       <p class="msg" id="dataMsg" role="status"></p>
+      <details class="more">
+        <summary>記録を消す</summary>
+        <div class="row"><button class="btn small" id="dReset">学習の記録をすべて消す</button></div>
+      </details>
     </div>
     <div class="card prose popts-auto" id="dAutoCard" hidden>
-      <h2>読み取りの改善に協力する（保護者の方へ）</h2>
-      <p class="popts"><label><input type="checkbox" id="dAuto"><span>判定ミスかもしれない字を、自動で開発者へ送る（はじめはオフです）</span></label></p>
-      <ul>
-        <li>送るのは、テストで次の場合だけです：3回書いても画数が合わない・読み取れない／「まちがい」だが出題の字に近い／「せいかい」だが別の字とも近い。</li>
-        <li>送る内容は、その1字の手書きの線（画像と座標）、読み取りの結果、問題の番号（熟語はその言葉）、アプリの版です。名前や学習の記録は送りません。</li>
-        <li>1台につき1日5字までです。いつでもオフにできます。</li>
-      </ul>
+      <h2>読み取りの改善に協力（保護者の方へ）</h2>
+      <p class="popts"><label><input type="checkbox" id="dAuto"><span>手書きの字を自動で送る</span></label></p>
+      <p class="sub">判定ミスかもしれないときだけ、その1字を開発者へ送ります。名前は送りません。</p>
+      <details class="more">
+        <summary>くわしく</summary>
+        <ul>
+          <li>送るのはテストで、3回書いても画数が合わない・読み取れないとき、「まちがい」だが出題の字に近いとき、「せいかい」だが別の字とも近いときです。</li>
+          <li>送る内容は、手書きの線（画像と座標）、読み取りの結果、問題の番号（熟語はその言葉）、アプリの版です。学習の記録は送りません。</li>
+          <li>はじめはオフです。1台につき1日5字までで、いつでもオフにできます。</li>
+        </ul>
+      </details>
     </div>
     <div class="card prose" id="dReport">
       <h2>保護者・先生向けの記録</h2>
