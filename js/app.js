@@ -185,7 +185,7 @@
       R.setKvgRefs(window.POPKANJI_KVG_REFS);
     }, function () {});
   }).then(function () {
-    return mode === 'kanken' ? loadMidRefs() : null;
+    return mode === 'kanken' ? loadMidRefs().catch(function () {}) : null;   // 失敗しても テストの前に もう一度読む
   }).then(function () {
     ready = true;
     $('loadstate').textContent = '';
@@ -198,7 +198,7 @@
   function loadMidRefs() {
     if (!midLoading) midLoading = loadScript('vendor/kanjivg-refs/kvg-refs-mid.js').then(function () {
       R.setKvgRefs((window.POPKANJI_KVG_REFS || []).concat(window.POPKANJI_KVG_REFS_MID || []));
-    });
+    }).catch(function (e) { midLoading = null; throw e; });
     return midLoading;
   }
   // 準1級・1級の字の手本（約3MB・約8MB）は、その字をテストするときだけ読む
@@ -212,15 +212,16 @@
       var all = (window.POPKANJI_KVG_REFS || []).concat(window.POPKANJI_KVG_REFS_MID || []);
       [11, 12].forEach(function (k) { all = all.concat(window['POPKANJI_KVG_REFS_' + k] || []); });
       R.setKvgRefs(all);
-    });
+    }).catch(function (e) { delete extLoading[lv]; throw e; });
     return extLoading[lv];
   }
   function ensureRefs(chars) {
-    var need = {};
-    chars.forEach(function (ch) { var g = GRADE_OF[ch]; if (g >= 11) need[g] = true; });
+    var need = {}, mid = false;
+    chars.forEach(function (ch) { var g = GRADE_OF[ch]; if (g >= 11) need[g] = true; else if (g >= 7 && g <= 10) mid = true; });
     var lvs = Object.keys(need).filter(function (k) { return !window['POPKANJI_KVG_REFS_' + k]; });
-    if (!lvs.length) return null;
-    return Promise.all(lvs.map(function (k) { return loadExtRefs(+k); }));
+    var list = lvs.map(function (k) { return loadExtRefs(+k); });
+    if (mid && !window.POPKANJI_KVG_REFS_MID) list.push(loadMidRefs());
+    return list.length ? Promise.all(list) : null;
   }
   // 問題データ（q/<学年>.js）を読む。1回読めば あとは そのまま。失敗したら 次に また読みにいく
   var qLoading = {};
@@ -262,12 +263,13 @@
     btns = (btns || []).map($).filter(Boolean);
     var was = btns.map(function (b) { return b.disabled; });
     btns.forEach(function (b) { b.disabled = true; });
+    var from = location.hash;
     netMsg('');   // 前の「読み込めませんでした」は けす
     var showT = setTimeout(function () { netMsg(K('[問題:もんだい]を [読:よ]み[込:こ]み[中:ちゅう]…')); }, 150);
     function back() { dataBusy = false; clearTimeout(showT); btns.forEach(function (b, i) { b.disabled = was[i]; }); }
     // つながったまま 返事が来ないときも、ずっと待たせない（45秒で あきらめる。あとで届けば 次は すぐ使える）
     var limit = new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, 45000); });
-    Promise.race([wait, limit]).then(function () { back(); netMsg(''); then(); }, function () { back(); netMsg(netFailText(), true); });
+    Promise.race([wait, limit]).then(function () { back(); netMsg(''); if (location.hash === from) then(); }, function () { back(); netMsg(netFailText(), true); });
   }
   function setMode(m) {
     if (m === mode || session) return;
@@ -698,8 +700,10 @@
     if (wait) {
       $('loadstate').textContent = K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…（[初:はじ]めてのときは [少:すこ]し [時間:じかん]が かかります）');
       $('gStart').disabled = true;
-      wait.then(function () { $('loadstate').textContent = ''; $('gStart').disabled = false; startTest(mode, grade, chars); },
-        function () { $('loadstate').textContent = K('[手本:てほん]を [読:よ]み[込:こ]めませんでした'); $('gStart').disabled = false; });
+      var from = location.hash;
+      netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
+      wait.then(function () { $('loadstate').textContent = ''; netMsg(''); $('gStart').disabled = false; if (location.hash === from) startTest(mode, grade, chars); },
+        function () { $('loadstate').textContent = ''; netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('gStart').disabled = false; });
       return;
     }
     quitArmed = false; $('tQuit').textContent = K('やめる');   // 前のテストの「本当に やめる？」を持ちこさない
@@ -1255,8 +1259,10 @@
     if (wait) {
       $('loadstate').textContent = K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…');
       $('dStart').disabled = true;
-      wait.then(function () { $('loadstate').textContent = ''; $('dStart').disabled = false; startDrill(chars, opt); },
-        function () { $('loadstate').textContent = K('[手本:てほん]を [読:よ]み[込:こ]めませんでした'); $('dStart').disabled = false; });
+      var from = location.hash;
+      netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
+      wait.then(function () { $('loadstate').textContent = ''; netMsg(''); $('dStart').disabled = false; if (location.hash === from) startDrill(chars, opt); },
+        function () { $('loadstate').textContent = ''; netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('dStart').disabled = false; });
       return;
     }
     drill = { items: chars.map(function (ch) { return { ch: ch, done: false, misses: 0, step: 0, count: 0, peek: false }; }), idx: 0, back: opt && opt.back, word: opt && opt.word };
@@ -1329,8 +1335,6 @@
     $('dProg').style.width = (100 * drill.idx / n) + '%';
     // テストの熟語から来たときは、その言葉ぜんたいを上に出す
     $('dTarget').hidden = !drill.word;
-    if (drill.word) $('dTarget').innerHTML = '<span class="lb">' + K('この [言葉:ことば]') + '</span><b>' +
-      Array.from(drill.word).map(function (c) { return c === dCur().ch ? '<i>' + esc(c) + '</i>' : esc(c); }).join('') + '</b>';
     $('dNav').hidden = n < 2;
     $('dPrev').disabled = drill.idx === 0;
     $('dNext').textContent = drill.idx + 1 < n ? K('[次:つぎ]の [字:じ] ▶') : K('おわる ▶');
@@ -1360,10 +1364,16 @@
     $('dPad').classList.remove('ok', 'ng');
     dShowCount(0); dUpdateBtns();
   }
+  function dPaintTarget(it, hide) {
+    if (!drill || !drill.word) return;
+    $('dTarget').innerHTML = '<span class="lb">' + K('この [言葉:ことば]') + '</span><b>' +
+      Array.from(drill.word).map(function (c) { return c === it.ch ? '<i>' + (hide ? '□' : esc(c)) + '</i>' : esc(c); }).join('') + '</b>';
+  }
   // お手本（書き順）と 読み・画数・言葉の HTML。s = 段階、peek = 見ないで書くときに お手本を見せるか
   function dCard(it, s, peek, animate) {
     var k = KANJI[it.ch];
     var hide = DSTEPS[s].key === 'recall' && !peek;
+    dPaintTarget(it, hide);
     var model = hide ? '<div class="hidden-ch" aria-label="' + K('かくれて いるよ') + '">？</div>' :
       orderSvg(it.ch, animate) + '<div class="bigch" aria-hidden="true">' + esc(it.ch) + '</div><button class="btn replay" id="dReplay">▶ ' + K('[書:か]き[順:じゅん]') + '</button>';
     // 読み・画数・言葉。見ないで書くときは、問題の文（空欄つき）で思い出す
@@ -1372,7 +1382,7 @@
     // その字を使う言葉（熟語）を、字を目立たせて見せる。見ないで書くときも ヒントとして出す
     var ws = (k.words || []).slice(0, 2).map(function (w) {
       var m = /^([^（]+)（([^）]*)）?$/.exec(w) || [null, w, ''];
-      return '<span class="w"><b>' + Array.from(m[1]).map(function (c) { return c === it.ch ? '<i>' + esc(c) + '</i>' : esc(c); }).join('') + '</b><small>' + esc(m[2] || '') + '</small></span>';
+      return '<span class="w"><b>' + Array.from(m[1]).map(function (c) { return c === it.ch ? '<i>' + (hide ? '□' : esc(c)) + '</i>' : esc(c); }).join('') + '</b><small>' + esc(m[2] || '') + '</small></span>';
     });
     if (ws.length) info += '<div class="dword"><span class="lb">' + K('この [字:じ]を つかう [言葉:ことば]') + '</span>' + ws.join('') + '</div>';
     if (hide && QUESTIONS[it.ch]) { var q = QUESTIONS[it.ch][0]; info += '<p class="sub" style="margin:.6em 0 .2em">' + K('[四角:しかく]に [入:はい]る [漢字:かんじ]を [書:か]こう') + '</p><div class="qtext qline">' + renderQ(q, 'test') + '</div>'; }

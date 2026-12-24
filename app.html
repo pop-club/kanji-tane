@@ -171,7 +171,7 @@ body.dlg-open { overflow: hidden; }
 .grades { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 560px) { .grades { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .grade { border: 2px solid var(--line); background: var(--surface); border-radius: var(--r); padding: 16px; min-height: 120px; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }
-.grade b { font-size: 1.4rem; }
+.grade b { font-size: clamp(1.1rem, 5.4vw, 1.4rem); white-space: nowrap; }
 .grade small { color: var(--muted); }
 .grade .sample { font-family: var(--font-kanji); font-size: 1.5rem; letter-spacing: .1em; color: var(--sky); }
 .grade:disabled { cursor: default; opacity: .55; }
@@ -470,6 +470,7 @@ body.practicing #tNextRow { position: static; }
 .pill.correct { background: var(--ok-bg); color: var(--ok); }
 .pill.wrong { background: var(--ng-bg); color: var(--ng); }
 .ritem.again { background: transparent; border: 1px dashed var(--line); }
+@media (max-width: 480px) { .ritem { grid-template-columns: 3.2em minmax(0, 1fr); } .ritem .pill { grid-column: 2; justify-self: end; } }
 .rsub { font-size: .95rem; color: var(--muted); margin-top: 6px; }
 .pill.recog { background: var(--retry-bg); color: var(--retry); }
 
@@ -492,9 +493,9 @@ body.practicing #tNextRow { position: static; }
 .popts { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
 .popts label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .popts input[type="checkbox"] { width: 20px; height: 20px; }
-.sheets { display: flex; flex-direction: column; align-items: center; gap: 18px; overflow-x: auto; }
+.sheets { display: flex; flex-direction: column; align-items: flex-start; align-items: safe center; gap: 18px; overflow-x: auto; }
 .sheet { width: 210mm; min-height: 297mm; box-sizing: border-box; padding: 14mm 14mm 12mm; background: #fff; color: #222; box-shadow: 0 2px 14px rgba(0, 0, 0, .12); font-family: var(--font-ui); flex: none; }
-.sheet-wrap { width: 100%; overflow-x: auto; display: flex; justify-content: center; }
+.sheet-wrap { width: 100%; overflow-x: auto; display: flex; justify-content: flex-start; justify-content: safe center; }
 .sh-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1.2px solid #222; padding-bottom: 3mm; margin-bottom: 5mm; gap: 6mm; }
 .sh-head h2 { font-size: 15pt; margin: 0; }
 .sh-head p { margin: 1mm 0 0; font-size: 9pt; color: #555; }
