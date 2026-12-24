@@ -145,9 +145,13 @@
       var h = list.map(box).filter(function (b) { return b.w > 2 * b.h; }).sort(function (p, q) { return p.y0 - q.y0; });
       return h.length === 2 ? h[0].w / h[1].w : null;
     },
-    // 折れ：いちばん曲がっている線の、始点と終点を結んだ直線からの はなれ（長さに対する割合）
+    // 折れ：横にも たてにも 大きく動いて 曲がる線（五の3画目）が、どれだけ 曲がっているか。
+    // はね・反りが 大きいだけの 横線や たて線は、数えない
     bend: function (list) {
+      var all = box([].concat.apply([], list));
       return Math.max.apply(null, list.map(function (st) {
+        var b = box(st);
+        if (b.w < 0.25 * all.w || b.h < 0.32 * all.h) return 0;
         var p = st[0], q = st[st.length - 1], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
         return Math.max.apply(null, st.map(function (m) { return Math.abs((q[0] - p[0]) * (p[1] - m[1]) - (p[0] - m[0]) * (q[1] - p[1])) / len; })) / len;
       }));
@@ -164,7 +168,7 @@
   var PAIRS = {
     '土': { type: 'length', ok: function (v) { return v < 1; } },
     '士': { type: 'length', ok: function (v) { return v > 1; } },
-    '五': { type: 'bend', ok: function (v) { return v > 0.2; } },
+    '五': { type: 'bend', ok: function (v) { return v > 0.12; } },
     '王': { type: 'bend', ok: function (v) { return v < 0.2; } },
     '己': { type: 'start', ok: function (v) { return v > 0.25; } }
   };

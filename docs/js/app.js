@@ -194,9 +194,12 @@
     $('loadstate').textContent = K('[読:よ]み[取:と]りの データを [読:よ]み[込:こ]めませんでした。ページを [読:よ]み[込:こ]み[直:なお]してください。');
   }).then(function () { registerSW(); });   // 手本を読みおわってから（はじめの読みこみと とりあわないように）
   // 中学の字の手本（約4MB）は、漢検モードにしたときだけ読む
+  function loadRefs(src) {
+    return Promise.race([loadScript(src), new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, 60000); })]);
+  }
   var midLoading = null;
   function loadMidRefs() {
-    if (!midLoading) midLoading = loadScript('vendor/kanjivg-refs/kvg-refs-mid.js').then(function () {
+    if (!midLoading) midLoading = loadRefs('vendor/kanjivg-refs/kvg-refs-mid.js').then(function () {
       R.setKvgRefs((window.POPKANJI_KVG_REFS || []).concat(window.POPKANJI_KVG_REFS_MID || []));
     }).catch(function (e) { midLoading = null; throw e; });
     return midLoading;
@@ -204,7 +207,7 @@
   // 準1級・1級の字の手本（約3MB・約8MB）は、その字をテストするときだけ読む
   var extLoading = {}, extChars = '';
   function loadExtRefs(lv) {
-    if (!extLoading[lv]) extLoading[lv] = loadMidRefs().then(function () { return loadScript('vendor/kanjivg-refs/kvg-refs-' + lv + '.js'); }).then(function () {
+    if (!extLoading[lv]) extLoading[lv] = loadMidRefs().then(function () { return loadRefs('vendor/kanjivg-refs/kvg-refs-' + lv + '.js'); }).then(function () {
       var add = window['POPKANJI_KVG_REFS_' + lv] || [];
       add.forEach(function (p) { if (!STD_STROKES[p[0]]) STD_STROKES[p[0]] = p[1]; });   // 常用外の字の画数は KanjiVG の画数
       extChars += GL[lv] || '';
@@ -315,6 +318,7 @@
     if ((h === 'drillrun' || h === 'drilldone') && !drill) h = 'drill';
     if ((h === 'quizrun' || h === 'quizdone') && !quiz) h = 'quiz';
     if (h === 'print' && !printChars.length) h = 'weak';
+    if (!$('netMsg').classList.contains('ng')) netMsg('');
     paintText();   // 固定の文を先に。そのあと各画面の render が動く文を書く
     if (h === 'home') renderHome();
     if (h === 'grade') renderGrade();
@@ -505,7 +509,7 @@
     $('hReview').textContent = rv.length;
     $('hWeak').textContent = weak;
     $('hReviewBtn').disabled = !rv.length;
-    $('hReviewBtn').textContent = rv.length ? K('[苦手:にがて]を [復習:ふくしゅう] する（') + Math.min(rv.length, 10) + K('[問:もん]）') : K('[復習:ふくしゅう]する [漢字:かんじ]は ありません');
+    $('hReviewBtn').textContent = rv.length ? K('[苦手:にがて]を [復習:ふくしゅう] する（') + Math.min(rv.length, 10) + K('[問:もん]）') : K('[復習:ふくしゅう]する [漢字:かんじ]は ないよ');
     var html = '', big = null;
     levels().forEach(function (g) {
       if (!hasGrade(g)) {
@@ -700,9 +704,9 @@
     if (wait) {
       $('loadstate').textContent = K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…（[初:はじ]めてのときは [少:すこ]し [時間:じかん]が かかります）');
       $('gStart').disabled = true;
-      var from = location.hash;
+      var from = location.hash, pick = appMode() + '/' + pickGrade + '/' + pickKind;
       netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
-      wait.then(function () { $('loadstate').textContent = ''; netMsg(''); $('gStart').disabled = false; if (location.hash === from) startTest(mode, grade, chars); },
+      wait.then(function () { $('loadstate').textContent = ''; netMsg(''); $('gStart').disabled = false; if (location.hash === from && pick === appMode() + '/' + pickGrade + '/' + pickKind) startTest(mode, grade, chars); },
         function () { $('loadstate').textContent = ''; netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('gStart').disabled = false; });
       return;
     }
@@ -1288,9 +1292,9 @@
     if (wait) {
       $('loadstate').textContent = K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…');
       $('dStart').disabled = true;
-      var from = location.hash;
+      var from = location.hash, pick = appMode() + '/' + dPickGrade;
       netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
-      wait.then(function () { $('loadstate').textContent = ''; netMsg(''); $('dStart').disabled = false; if (location.hash === from) startDrill(chars, opt); },
+      wait.then(function () { $('loadstate').textContent = ''; netMsg(''); $('dStart').disabled = false; if (location.hash === from && pick === appMode() + '/' + dPickGrade) startDrill(chars, opt); },
         function () { $('loadstate').textContent = ''; netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('dStart').disabled = false; });
       return;
     }
@@ -1507,7 +1511,7 @@
     drill = null; dBusy = false;
     $('dQuit').textContent = K('やめる');
     if ($('tPmsg')) { $('tPmsg').textContent = K('[練習:れんしゅう]したね！ [次:つぎ]へ [進:すす]もう'); $('tPmsg').className = 'pmsg ok'; }
-    go('test');
+    if (location.hash === '#drillrun') history.back(); else go('test');
     setTimeout(function () { try { $('tNext').focus({ preventScroll: true }); } catch (e) {} }, 50);
   }
   function renderDrillDone() {
@@ -1618,7 +1622,7 @@
     $('qNextRow').hidden = false;
     $('qNext').textContent = quiz.idx + 1 < quiz.items.length ? K('[次:つぎ]へ') : K('けっか を [見:み]る');
     $('qNext').focus({ preventScroll: true });
-    if (ok) quizTimer = setTimeout(function () { if (quiz && quiz.answered) nextQuiz(); }, 900);
+    if (ok) quizTimer = setTimeout(function () { if (quiz && quiz.answered && location.hash === '#quizrun') nextQuiz(); }, 900);
   }
   var quizTimer = null;
   function nextQuiz() {

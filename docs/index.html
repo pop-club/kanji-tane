@@ -436,9 +436,14 @@ body.practicing #tNextRow { position: static; }
   .dnav .btn { min-height: 38px; }
 }
 @media (max-width: 360px) {
-  .controls .btn { min-width: 0; white-space: normal; line-height: 1.15; font-size: .85rem !important; padding: 0 4px; }   /* ボタンの字が 画面の外に はみ出さないように */
+  .controls .btn { min-width: 0; white-space: nowrap; font-size: .78rem !important; letter-spacing: -.03em; padding: 0 2px; }   /* ボタンの字が 画面の外に はみ出さないように */
   .dsteps { gap: 3px; flex-wrap: nowrap; }
   .dsteps li button { font-size: .68rem; padding: 3px 6px; white-space: nowrap; letter-spacing: -.02em; }
+}
+/* せまくて低いスマホ：「つぎへ」は いつも 画面の下に */
+@media (max-width: 360px) and (max-height: 700px) {
+  body.testing:not(.practicing) #tNextRow { position: fixed; left: 16px; right: 16px; }
+  body.testing:not(.practicing) #v-test { padding-bottom: 64px; }
 }
 /* スマホ横向きの練習：右の細い列（知らせ・ボタン・前後の字）を つめる */
 @media (max-height: 560px) and (orientation: landscape) {
@@ -561,6 +566,7 @@ body.practicing #tNextRow { position: static; }
 .netmsg { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); margin: 0 auto; z-index: 51; width: fit-content; max-width: 560px;
   background: var(--sky-soft); color: var(--ink); border: 1px solid var(--sky); border-radius: 12px; padding: 10px 14px; font-size: .9rem; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
 .netmsg.ng { background: var(--ng-bg); border-color: var(--ng); }
+.netmsg { pointer-events: none; }
 .netmsg[hidden] { display: none; }
 footer a.fhint { color: var(--retry); }
 footer { font-size: .78rem; color: var(--muted); display: flex; gap: 6px 16px; flex-wrap: wrap; }
@@ -891,7 +897,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
         <li>1回開くと、アプリのファイル（問題・手本）をこの端末にとっておき、次からは通信がなくても使えます（漢検の級の問題と中学からの手本は、使ったことのあるものだけ）。ホーム画面に追加することもできます。</li>
       </ul>
       <h2>バージョン</h2>
-      <p>いまの バージョン：<b id="aVer">2026.12.24-1308</b></p>
+      <p>いまの バージョン：<b id="aVer">2026.12.24-1737</b></p>
       <p>サイトを 新しくしたのに 前のままのときは、このボタンを おしてください。学習の記録は 消えません。</p>
       <button class="btn small" id="aUpdate" style="align-self:flex-start">あたらしい バージョンを よみこむ</button>
       <p class="msg" id="aUpMsg" aria-live="polite"></p>
@@ -927,12 +933,12 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </footer>
 </div>
 
-<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.24-1308"></script>
-<script src="js/joyo.js?v=2026.12.24-1308"></script>
-<script src="js/recognizer.js?v=2026.12.24-1308"></script>
-<script src="js/store.js?v=2026.12.24-1308"></script>
-<script src="js/pad.js?v=2026.12.24-1308"></script>
-<script src="js/stroke-counts.js?v=2026.12.24-1308"></script>
+<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.24-1737"></script>
+<script src="js/joyo.js?v=2026.12.24-1737"></script>
+<script src="js/recognizer.js?v=2026.12.24-1737"></script>
+<script src="js/store.js?v=2026.12.24-1737"></script>
+<script src="js/pad.js?v=2026.12.24-1737"></script>
+<script src="js/stroke-counts.js?v=2026.12.24-1737"></script>
 <!-- 育ち具合を大きく見る -->
 <div class="pdlg" id="plantDlg" hidden>
   <div class="pbox" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
@@ -941,7 +947,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </div>
 </div>
 
-<script src="js/grades.js?v=2026.12.24-1308"></script>
-<script src="js/app.js?v=2026.12.24-1308"></script>
+<script src="js/grades.js?v=2026.12.24-1737"></script>
+<script src="js/app.js?v=2026.12.24-1737"></script>
 </body>
 </html>
