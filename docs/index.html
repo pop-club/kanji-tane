@@ -176,7 +176,7 @@ body.dlg-open { overflow: hidden; }
 .grades { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 560px) { .grades { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .grade { border: 2px solid var(--line); background: var(--surface); border-radius: var(--r); padding: 16px; min-height: 120px; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }
-.grade b { font-size: 1.4rem; }
+.grade b { font-size: clamp(1.1rem, 5.4vw, 1.4rem); white-space: nowrap; }
 .grade small { color: var(--muted); }
 .grade .sample { font-family: var(--font-kanji); font-size: 1.5rem; letter-spacing: .1em; color: var(--sky); }
 .grade:disabled { cursor: default; opacity: .55; }
@@ -475,6 +475,7 @@ body.practicing #tNextRow { position: static; }
 .pill.correct { background: var(--ok-bg); color: var(--ok); }
 .pill.wrong { background: var(--ng-bg); color: var(--ng); }
 .ritem.again { background: transparent; border: 1px dashed var(--line); }
+@media (max-width: 480px) { .ritem { grid-template-columns: 3.2em minmax(0, 1fr); } .ritem .pill { grid-column: 2; justify-self: end; } }
 .rsub { font-size: .95rem; color: var(--muted); margin-top: 6px; }
 .pill.recog { background: var(--retry-bg); color: var(--retry); }
 
@@ -497,9 +498,9 @@ body.practicing #tNextRow { position: static; }
 .popts { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
 .popts label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .popts input[type="checkbox"] { width: 20px; height: 20px; }
-.sheets { display: flex; flex-direction: column; align-items: center; gap: 18px; overflow-x: auto; }
+.sheets { display: flex; flex-direction: column; align-items: flex-start; align-items: safe center; gap: 18px; overflow-x: auto; }
 .sheet { width: 210mm; min-height: 297mm; box-sizing: border-box; padding: 14mm 14mm 12mm; background: #fff; color: #222; box-shadow: 0 2px 14px rgba(0, 0, 0, .12); font-family: var(--font-ui); flex: none; }
-.sheet-wrap { width: 100%; overflow-x: auto; display: flex; justify-content: center; }
+.sheet-wrap { width: 100%; overflow-x: auto; display: flex; justify-content: flex-start; justify-content: safe center; }
 .sh-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1.2px solid #222; padding-bottom: 3mm; margin-bottom: 5mm; gap: 6mm; }
 .sh-head h2 { font-size: 15pt; margin: 0; }
 .sh-head p { margin: 1mm 0 0; font-size: 9pt; color: #555; }
@@ -882,7 +883,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
         <li>1回開くと、アプリのファイル（問題・手本）をこの端末にとっておき、次からは通信がなくても使えます（漢検の級の問題と中学からの手本は、使ったことのあるものだけ）。ホーム画面に追加することもできます。</li>
       </ul>
       <h2>バージョン</h2>
-      <p>いまの バージョン：<b id="aVer">2026.12.24-1127</b></p>
+      <p>いまの バージョン：<b id="aVer">2026.12.24-1242</b></p>
       <p>サイトを 新しくしたのに 前のままのときは、このボタンを おしてください。学習の記録は 消えません。</p>
       <button class="btn small" id="aUpdate" style="align-self:flex-start">あたらしい バージョンを よみこむ</button>
       <p class="msg" id="aUpMsg" aria-live="polite"></p>
@@ -918,12 +919,12 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </footer>
 </div>
 
-<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.24-1127"></script>
-<script src="js/joyo.js?v=2026.12.24-1127"></script>
-<script src="js/recognizer.js?v=2026.12.24-1127"></script>
-<script src="js/store.js?v=2026.12.24-1127"></script>
-<script src="js/pad.js?v=2026.12.24-1127"></script>
-<script src="js/stroke-counts.js?v=2026.12.24-1127"></script>
+<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.24-1242"></script>
+<script src="js/joyo.js?v=2026.12.24-1242"></script>
+<script src="js/recognizer.js?v=2026.12.24-1242"></script>
+<script src="js/store.js?v=2026.12.24-1242"></script>
+<script src="js/pad.js?v=2026.12.24-1242"></script>
+<script src="js/stroke-counts.js?v=2026.12.24-1242"></script>
 <!-- 育ち具合を大きく見る -->
 <div class="pdlg" id="plantDlg" hidden>
   <div class="pbox" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
@@ -932,7 +933,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </div>
 </div>
 
-<script src="js/grades.js?v=2026.12.24-1127"></script>
-<script src="js/app.js?v=2026.12.24-1127"></script>
+<script src="js/grades.js?v=2026.12.24-1242"></script>
+<script src="js/app.js?v=2026.12.24-1242"></script>
 </body>
 </html>
