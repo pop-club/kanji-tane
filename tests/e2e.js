@@ -44,18 +44,18 @@ const ready = (page, pad, button) => page.waitForFunction(([p, b]) => {
 }, [pad, button], { timeout: 90000 });
 
 // その字の手本の筆跡。split = 一番長い画を2つに分ける（形は同じで画数が1つ多くなる）
-function strokesOf(page, ch, split) {
-  return page.evaluate(([c, sp]) => {
+function strokesOf(page, ch, split, count) {
+  return page.evaluate(([c, sp, cnt]) => {
     const lists = ['POPKANJI_KVG_REFS', 'POPKANJI_KVG_REFS_MID', 'POPKANJI_KVG_REFS_11', 'POPKANJI_KVG_REFS_12'];
     let st = null;
-    for (const n of lists) { const hit = (window[n] || []).find((p) => p[0] === c); if (hit) { st = hit[2].map((x) => x.slice()); break; } }
+    for (const n of lists) { const hit = (window[n] || []).find((p) => p[0] === c && (!cnt || p[1] === cnt)); if (hit) { st = hit[2].map((x) => x.slice()); break; } }
     if (st && sp) {
       let i = 0; st.forEach((x, k) => { if (x.length > st[i].length) i = k; });
       const m = Math.floor(st[i].length / 2);
       st.splice(i, 1, st[i].slice(0, m + 1), st[i].slice(m));
     }
     return st;
-  }, [ch, !!split]);
+  }, [ch, !!split, count || 0]);
 }
 async function write(page, pad, strokes) {
   const b = await page.locator(pad + ' canvas').boundingBox();
@@ -68,6 +68,15 @@ async function write(page, pad, strokes) {
     await page.mouse.up();
   }
 }
+// IndexedDB に保存された1字の記録
+const record = (page, ch) => page.evaluate((c) => new Promise((done) => {
+  const open = indexedDB.open('popkanji');
+  open.onsuccess = () => {
+    const db = open.result;
+    const q = db.transaction('kanji').objectStore('kanji').getAll();
+    q.onsuccess = () => done(q.result.find((r) => r.char === c) || null);
+  };
+}), ch);
 const targetChar = (page) => page.evaluate(() => Array.from(document.querySelector('#tQ').dataset.qid.split('-')[1])[0]);
 async function answer(page, strokes) {
   await write(page, '#tPad', strokes);
@@ -116,6 +125,67 @@ async function main() {
     await page.context().close();
   }
 
+  console.log('許容5字（標準より1画少ない形も正解）');
+  for (const [ch, std] of [['遜', 14], ['遡', 14], ['謎', 17], ['餌', 15], ['餅', 15]]) {
+    for (const [name, count] of [['許容字形', std - 1], ['標準字形', std]]) {
+      const page = await startChar(ch, 4, 'kanken');
+      const fb = await answer(page, await strokesOf(page, ch, false, count));
+      check(`${ch} を${name}（${count}画）で書くと正解`, /正解！/.test(fb) && !page.errors.length, fb.slice(0, 60) + page.errors.join());
+      if (count < std) {
+        const drawn = await page.evaluate(() => document.querySelector('#tCount').className);
+        check(`${ch} の画数表示は ${count}画でも緑`, drawn.includes('ok'), drawn);
+      }
+      await page.context().close();
+    }
+  }
+  {
+    const page = await open('kanken');
+    const other = await page.evaluate(() => [window.PopKanjiRecognizer.strokeOk('近', 7, 6), window.PopKanjiRecognizer.strokeOk('遜', 14, 12), window.PopKanjiRecognizer.strokeOk('遜', 14, 15)]);
+    check('許容は5字の「1画少ない」だけ', other.every((x) => !x), JSON.stringify(other));
+    await page.context().close();
+  }
+
+  for (const [ch, std] of [['遜', 14], ['餌', 15]]) {
+    const page = await startChar(ch, 4, 'kanken');
+    await answer(page, await strokesOf(page, ch, true, std));   // 1画多く書いて ヒントを出す
+    await page.click('#tOrderBtn');
+    const n = await page.locator('#tOrderPop svg').count();
+    check(`${ch} の書き順が 絵で見られる`, n === 1, String(n));
+    await page.context().close();
+  }
+
+  console.log('熟語テスト: 画数がちがうまま直らないとき');
+  {
+    const start = async () => {
+      const page = await open('kanken');
+      await page.goto(base + '#grade');
+      await page.click('#gList .grade[data-g="65"]');
+      await page.click('#gKind button[data-kind=word]');
+      await page.click('#gStart');
+      await ready(page, '#tPad', '#v-test:not([hidden])');
+      return page;
+    };
+    let page = await start();   // 出題の順は毎回同じなので、一度「わからない」で答えの言葉を調べる
+    await page.click('#tSkip');
+    const word = Array.from((await page.locator('#tFb .ans.word').textContent()).trim());
+    await page.context().close();
+    page = await start();
+    let fb = '';
+    for (let i = 0; i < 3 && !(await page.locator('#tNext').isVisible()); i++) {
+      for (const ch of word) {
+        await write(page, '#tPad', await strokesOf(page, ch, true));
+        await page.click('#tAnswer');
+      }
+      fb = (await page.locator('#tFb').innerText()).replace(/\s+/g, ' ');
+    }
+    check(`熟語 ${word.join('')}: 1画多いまま3回で不正解`, /画数が合わなかった|違ったよ/.test(fb) && await page.locator('#tNext').isVisible(), fb.slice(0, 80));
+    await page.click('#tNext');
+    const rec = await record(page, word[0]);
+    const rec2 = await record(page, word[1]);
+    check('熟語: 出題の字が「にがて」に入る', [rec, rec2].some((r) => r && r.status === 'weak'), JSON.stringify([rec && rec.status, rec2 && rec2.status]));
+    await page.context().close();
+  }
+
   console.log('画数がちがうとき');
   {
     const page = await startChar('大', 0, 'sho');   // 0 = 小1のタブ
@@ -127,7 +197,10 @@ async function main() {
       check(`テスト ${i}回目: 正解にせず、画数を伝えて書き直し`, fb.includes('3かくで かこう') && !fb.includes('せいかい'), fb.slice(0, 60));
     }
     const fb = await answer(page, extra);
-    check('テスト 3回目: 正解にも不正解にもしない', fb.includes('かくすうが あわなかった'), fb.slice(0, 60));
+    check('テスト 3回目: 直らなければ不正解', fb.includes('かくすうが あわなかった') && fb.includes('にがてに いれて'), fb.slice(0, 80));
+    await page.click('#tNext');
+    const rec = await record(page, '大');
+    check('直らなかった字は「にがて」に入る', rec && rec.status === 'weak', JSON.stringify(rec));
     await page.context().close();
   }
   {
@@ -135,6 +208,9 @@ async function main() {
     await answer(page, await strokesOf(page, '大', true));
     const fb = await answer(page, await strokesOf(page, '大'));
     check('書き直して画数が合えば正解', fb.includes('せいかい'), fb.slice(0, 60));
+    await page.click('#tNext');
+    const rec = await record(page, '大');
+    check('書き直して合えば「にがて」に入れない', rec && rec.status !== 'weak', JSON.stringify(rec));
     await page.context().close();
   }
   {
