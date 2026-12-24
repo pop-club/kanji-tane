@@ -186,6 +186,86 @@ async function main() {
     await page.context().close();
   }
 
+  console.log('読み取りの改善への協力（自動で送る）');
+  {
+    const sent = [];
+    const setup = async (on) => {
+      const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+      const page = await context.newPage();
+      page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
+      await page.route('https://report.invalid/**', (r) => { sent.push(JSON.parse(r.request().postData())); r.fulfill({ status: 200, body: '{"status":"success"}', headers: { 'Access-Control-Allow-Origin': '*' } }); });
+      await page.addInitScript(() => { window.POPKANJI_REPORT_URL = 'https://report.invalid/exec'; let s = 1; Math.random = () => (s = (s * 48271) % 2147483647) / 2147483647; });
+      await page.goto(base + '#data');
+      if (on !== null) {
+        page.once('dialog', (d) => (on ? d.accept() : d.dismiss()));
+        await page.click('#dAuto');
+      }
+      return page;
+    };
+    const giveUp = async (page) => {
+      await page.goto(base + '#weak');
+      await page.locator('#wTabs button').nth(0).click();
+      const chip = page.locator('#wGroups button').filter({ hasText: '大' }).first();
+      if (await chip.getAttribute('aria-pressed') !== 'true') await chip.click();
+      await page.click('#wTest');
+      await ready(page, '#tPad', '#v-test:not([hidden])');
+      for (let i = 0; i < 3; i++) await answer(page, await strokesOf(page, '大', true));
+    };
+    let page = await setup(null);
+    check('はじめは オフ', !(await page.isChecked('#dAuto')), 'checked');
+    await giveUp(page); await page.click('#tNext'); await page.waitForTimeout(500);
+    check('オフのときは 何も送らない', sent.length === 0, String(sent.length));
+    await page.context().close();
+    page = await setup(false);
+    check('確認で「いいえ」なら オフのまま', !(await page.isChecked('#dAuto')), 'checked');
+    await page.context().close();
+    page = await setup(true);
+    check('確認して オンにできる', await page.isChecked('#dAuto'), 'unchecked');
+    await giveUp(page);
+    check('「次へ」の前は まだ送らない', sent.length === 0, String(sent.length));
+    await page.click('#tNext'); await page.waitForTimeout(500);
+    const d = sent[0] && sent[0].strokeData;
+    check('直らなかった字を 1件送る', sent.length === 1 && sent[0].targetKanji === '大' && d.reportType === 'auto_gaveup' && d.auto === true && d.strokes.length === 4, JSON.stringify([sent.length, d && d.reportType]));
+    await giveUp(page); await page.click('#tNext'); await page.waitForTimeout(500);
+    check('同じ字は 1日1回', sent.length === 1, String(sent.length));
+    await page.evaluate(() => localStorage.removeItem('kt-auto-count'));
+    await giveUp(page);
+    await page.click('#tMis'); await page.click('#tMis'); await page.waitForTimeout(500);
+    await page.click('#tNext'); await page.waitForTimeout(500);
+    check('報告ボタンを押した字は 二重に送らない', sent.length === 2 && !sent[1].strokeData.auto, JSON.stringify(sent.map((x) => x.strokeData.reportType)));
+    await page.evaluate(() => { const d = new Date(); localStorage.setItem('kt-auto-count', d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate() + ':一二三四五'); });
+    await giveUp(page); await page.click('#tNext'); await page.waitForTimeout(500);
+    check('1日5字まで', sent.length === 2, String(sent.length));
+    check('画面のエラーなし', !page.errors.length, page.errors.join());
+    await page.context().close();
+
+    // 熟語テスト：直らなかった字を 1問につき1字だけ送る
+    const startWord = async (p) => {
+      await p.click('#modeSw button[data-m=kanken]');
+      await p.goto(base + '#grade');
+      await p.click('#gList .grade[data-g="65"]');
+      await p.click('#gKind button[data-kind=word]');
+      await p.click('#gStart');
+      await ready(p, '#tPad', '#v-test:not([hidden])');
+    };
+    sent.length = 0;
+    page = await setup(true);
+    await startWord(page);
+    await page.click('#tSkip');
+    const word = Array.from((await page.locator('#tFb .ans.word').textContent()).trim());
+    await page.context().close();
+    page = await setup(true);
+    await startWord(page);
+    for (let i = 0; i < 3 && !(await page.locator('#tNext').isVisible()); i++) {
+      for (const ch of word) { await write(page, '#tPad', await strokesOf(page, ch, true)); await page.click('#tAnswer'); }
+    }
+    await page.click('#tNext'); await page.waitForTimeout(500);
+    const w = sent[0];
+    check(`熟語 ${word.join('')}: 1字だけ送る`, sent.length === 1 && word.includes(w.targetKanji) && w.strokeData.word === word.join('') && w.strokeData.auto && !page.errors.length,
+      JSON.stringify([sent.length, w && w.targetKanji, w && w.strokeData.word, page.errors]));
+    await page.context().close();
+  }
+
   console.log('画数がちがうとき');
   {
     const page = await startChar('大', 0, 'sho');   // 0 = 小1のタブ
