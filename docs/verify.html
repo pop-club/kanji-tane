@@ -187,6 +187,12 @@ footer a { color: var(--accent); }
           <div id="promptSub">1 / 30 ・ 書き順は自由です</div>
         </div>
       </div>
+      <div class="row" id="pairRow" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+        <label class="note">似た字の実例を集める：
+          <select id="pairChar"><option value="">使わない</option><option>土</option><option>士</option><option>五</option><option>王</option><option>己</option><option>巳</option></select></label>
+        <label class="note">書き方：
+          <select id="pairIntent"><option value="neat">ていねい</option><option value="rough">くずして</option><option value="other">わざと似た別の字</option></select></label>
+      </div>
       <div class="pad" id="pad">
         <canvas id="ink" aria-label="手書き入力欄"></canvas>
         <div class="hint" id="hint">ここに指・ペンで書きます</div>
@@ -473,7 +479,7 @@ footer a { color: var(--accent); }
   function inputTypes() { return Object.keys(typesSeen).join('+'); }
 
   // ---------- 判定 ----------
-  function currentTarget() { return state.mode === 'test' ? TEST[state.idx] : null; }
+  function currentTarget() { return state.mode === 'test' ? $('pairChar').value || TEST[state.idx] : null; }
   var LABEL = { correct: '正解', retry: 'もう一度書いてね', wrong: '不正解' };
 
   $('judge').onclick = function () {
@@ -499,7 +505,7 @@ footer a { color: var(--accent); }
       else d = '「' + (j.seenAs || '?') + '」と認識しました' + (j.rank > 0 ? '（' + target + 'は' + (j.rank + 1) + '位）' : '（' + target + 'は10位以内になし）');
       v.innerHTML = '<span class="big">' + LABEL[j.result] + '</span><span class="detail">' + d + '</span>';
       state.log.push({
-        target: target, result: j.result, rank: j.rank, ratio: j.ratio ? +j.ratio.toFixed(3) : null,
+        target: target, intent: $('pairChar').value ? $('pairIntent').value : undefined, result: j.result, rank: j.rank, ratio: j.ratio ? +j.ratio.toFixed(3) : null,
         top: cands.slice(0, 5).map(function (c) { return c.char + ':' + c.score.toFixed(1); }).join(' '),
         ms: Math.round(ms), input: inputTypes(), box: Math.round(size),
         extras: $('useExtras').checked ? BUNDLED.length + state.samples.length : 0,
@@ -522,6 +528,7 @@ footer a { color: var(--accent); }
     });
   }
 
+  $('pairChar').onchange = function () { strokes = []; redraw(); resetVerdict(); renderPrompt(); };
   $('again').onclick = function () { strokes = []; redraw(); resetVerdict(); };
   $('next').onclick = function () { state.idx = (state.idx + 1) % TEST.length; save(); strokes = []; redraw(); resetVerdict(); renderPrompt(); renderLog(); };
   function resetVerdict() {
@@ -627,7 +634,7 @@ footer a { color: var(--accent); }
   // ---------- 表示 ----------
   function renderPrompt() {
     if (state.mode === 'test') {
-      $('target').textContent = TEST[state.idx]; $('target').hidden = false;
+      $('target').textContent = currentTarget(); $('target').hidden = false;
       $('promptText').textContent = 'この字を書いてください';
       $('promptSub').textContent = (state.idx + 1) + ' / ' + TEST.length + ' ・ 書き順は自由です';
     } else if (state.mode === 'reg') {
