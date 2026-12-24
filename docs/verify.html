@@ -187,12 +187,6 @@ footer a { color: var(--accent); }
           <div id="promptSub">1 / 30 ・ 書き順は自由です</div>
         </div>
       </div>
-      <div class="row" id="pairRow" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-        <label class="note">似た字の実例を集める：
-          <select id="pairChar"><option value="">使わない</option><option>土</option><option>士</option><option>五</option><option>王</option><option>己</option><option>巳</option></select></label>
-        <label class="note">書き方：
-          <select id="pairIntent"><option value="neat">ていねい</option><option value="rough">くずして</option><option value="other">わざと似た別の字</option></select></label>
-      </div>
       <div class="pad" id="pad">
         <canvas id="ink" aria-label="手書き入力欄"></canvas>
         <div class="hint" id="hint">ここに指・ペンで書きます</div>
@@ -203,6 +197,13 @@ footer a { color: var(--accent); }
         <button class="btn" id="clear">ぜんぶけす</button>
         <button class="btn primary" id="judge">はんてい</button>
       </div>
+      <div class="row" id="pairRow" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center">
+        <label class="note">似た字の実例を集める：
+          <select id="pairChar" style="min-height:44px;font-size:16px"><option value="">使わない</option><option>土</option><option>士</option><option>五</option><option>王</option><option>己</option><option>巳</option></select></label>
+        <label class="note">書き方：
+          <select id="pairIntent" style="min-height:44px;font-size:16px"><option value="neat">ていねい</option><option value="rough">くずして</option><option value="other">わざと似た別の字</option></select></label>
+      </div>
+      <p class="note" id="pairCount" aria-live="polite" hidden></p>
     </section>
 
     <section class="panel">
@@ -286,11 +287,11 @@ footer a { color: var(--accent); }
   </footer>
 </div>
 
-<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.24-1242"></script>
-<script src="js/joyo.js?v=2026.12.24-1242"></script>
-<script src="js/stroke-counts.js?v=2026.12.24-1242"></script>
-<script src="js/extra-samples.js?v=2026.12.24-1242"></script>
-<script src="js/recognizer.js?v=2026.12.24-1242"></script>
+<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.24-1727"></script>
+<script src="js/joyo.js?v=2026.12.24-1727"></script>
+<script src="js/stroke-counts.js?v=2026.12.24-1727"></script>
+<script src="js/extra-samples.js?v=2026.12.24-1727"></script>
+<script src="js/recognizer.js?v=2026.12.24-1727"></script>
 <script>
 (function () {
   'use strict';
@@ -482,9 +483,13 @@ footer a { color: var(--accent); }
   function currentTarget() { return state.mode === 'test' ? $('pairChar').value || TEST[state.idx] : null; }
   var LABEL = { correct: '正解', retry: 'もう一度書いてね', wrong: '不正解' };
 
+  var judged = '';
   $('judge').onclick = function () {
     if (!state.loaded || !strokes.length) return;
     if (state.mode === 'reg') { registerSample(); return; }
+    var drawn = JSON.stringify([currentTarget(), strokes]);
+    if (drawn === judged) return;
+    judged = drawn;
     var t = performance.now();
     var cands = R.recognize(strokes, { width: size, height: size }, 10);
     var ms = performance.now() - t;
@@ -528,7 +533,14 @@ footer a { color: var(--accent); }
     });
   }
 
-  $('pairChar').onchange = function () { strokes = []; redraw(); resetVerdict(); renderPrompt(); };
+  // 選んだ字と書き方は、再読み込みしても 残す。字を変えたら 書き方は「ていねい」にもどす
+  var PAIR_KEY = 'kt-verify-pair';
+  function savePair() { try { localStorage.setItem(PAIR_KEY, $('pairChar').value + ',' + $('pairIntent').value); } catch (e) {} }
+  (function () {
+    try { var x = String(localStorage.getItem(PAIR_KEY) || '').split(','); if (x[0]) { $('pairChar').value = x[0]; $('pairIntent').value = x[1] || 'neat'; } } catch (e) {}
+  })();
+  $('pairChar').onchange = function () { $('pairIntent').value = 'neat'; savePair(); strokes = []; redraw(); resetVerdict(); renderPrompt(); renderLog(); };
+  $('pairIntent').onchange = savePair;
   $('again').onclick = function () { strokes = []; redraw(); resetVerdict(); };
   $('next').onclick = function () { state.idx = (state.idx + 1) % TEST.length; save(); strokes = []; redraw(); resetVerdict(); renderPrompt(); renderLog(); };
   function resetVerdict() {
@@ -636,7 +648,7 @@ footer a { color: var(--accent); }
     if (state.mode === 'test') {
       $('target').textContent = currentTarget(); $('target').hidden = false;
       $('promptText').textContent = 'この字を書いてください';
-      $('promptSub').textContent = (state.idx + 1) + ' / ' + TEST.length + ' ・ 書き順は自由です';
+      $('promptSub').textContent = ($('pairChar').value ? '実例集め' : (state.idx + 1) + ' / ' + TEST.length) + ' ・ 書き順は自由です';
     } else if (state.mode === 'reg') {
       var ch = state.regChar, std = STROKES[ch];
       $('target').textContent = ch; $('target').hidden = false;
@@ -649,9 +661,18 @@ footer a { color: var(--accent); }
       $('promptSub').textContent = '常用漢字から候補を10個まで表示します（記録には残りません）';
     }
   }
+  function renderPairCount() {
+    var on = state.mode === 'test', ch = $('pairChar').value;
+    $('pairRow').style.display = on ? 'flex' : 'none';
+    $('pairCount').hidden = !on || !ch;
+    var of = function (k) { return state.log.filter(function (r) { return r.target === ch && r.intent === k; }).length; };
+    if (ch) $('pairCount').textContent = '「' + ch + '」の実例：ていねい ' + of('neat') + '件・くずして ' + of('rough') + '件・別の字 ' + of('other') + '件';
+    $('next').hidden = !!ch;
+  }
   function renderLog() {
+    renderPairCount();
     var n = state.log.length, c = { correct: 0, retry: 0, wrong: 0 };
-    state.log.forEach(function (r) { c[r.result]++; });
+    state.log.forEach(function (r) { if (r.intent !== 'other') c[r.result]++; });
     $('sN').textContent = n; $('sOk').textContent = c.correct; $('sRe').textContent = c.retry; $('sNg').textContent = c.wrong;
     var chips = $('chips'); chips.innerHTML = '';
     TEST.forEach(function (k, i) {
