@@ -423,9 +423,14 @@ body.practicing #tNextRow { position: static; }
   .dnav .btn { min-height: 38px; }
 }
 @media (max-width: 360px) {
-  .controls .btn { min-width: 0; white-space: normal; line-height: 1.15; font-size: .85rem !important; padding: 0 4px; }   /* ボタンの字が 画面の外に はみ出さないように */
+  .controls .btn { min-width: 0; white-space: nowrap; font-size: .78rem !important; letter-spacing: -.03em; padding: 0 2px; }   /* ボタンの字が 画面の外に はみ出さないように */
   .dsteps { gap: 3px; flex-wrap: nowrap; }
   .dsteps li button { font-size: .68rem; padding: 3px 6px; white-space: nowrap; letter-spacing: -.02em; }
+}
+/* せまくて低いスマホ：「つぎへ」は いつも 画面の下に */
+@media (max-width: 360px) and (max-height: 700px) {
+  body.testing:not(.practicing) #tNextRow { position: fixed; left: 16px; right: 16px; }
+  body.testing:not(.practicing) #v-test { padding-bottom: 64px; }
 }
 /* スマホ横向きの練習：右の細い列（知らせ・ボタン・前後の字）を つめる */
 @media (max-height: 560px) and (orientation: landscape) {
@@ -548,6 +553,7 @@ body.practicing #tNextRow { position: static; }
 .netmsg { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); margin: 0 auto; z-index: 51; width: fit-content; max-width: 560px;
   background: var(--sky-soft); color: var(--ink); border: 1px solid var(--sky); border-radius: 12px; padding: 10px 14px; font-size: .9rem; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
 .netmsg.ng { background: var(--ng-bg); border-color: var(--ng); }
+.netmsg { pointer-events: none; }
 .netmsg[hidden] { display: none; }
 footer a.fhint { color: var(--retry); }
 footer { font-size: .78rem; color: var(--muted); display: flex; gap: 6px 16px; flex-wrap: wrap; }
