@@ -834,6 +834,15 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
       </div>
       <p class="msg" id="dataMsg" role="status"></p>
     </div>
+    <div class="card prose popts-auto" id="dAutoCard" hidden>
+      <h2>読み取りの改善に協力する（保護者の方へ）</h2>
+      <p class="popts"><label><input type="checkbox" id="dAuto"><span>判定ミスかもしれない字を、自動で開発者へ送る（はじめはオフです）</span></label></p>
+      <ul>
+        <li>送るのは、テストで次の場合だけです：3回書いても画数が合わない・読み取れない／「まちがい」だが出題の字に近い／「せいかい」だが別の字とも近い。</li>
+        <li>送る内容は、その1字の手書きの線（画像と座標）、読み取りの結果、問題の番号（熟語はその言葉）、アプリの版です。名前や学習の記録は送りません。</li>
+        <li>1台につき1日5字までです。いつでもオフにできます。</li>
+      </ul>
+    </div>
     <div class="card prose" id="dReport">
       <h2>保護者・先生向けの記録</h2>
       <h3>最近14日間のテスト</h3>
@@ -852,8 +861,9 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
       <div class="qrbox"><img src="icons/qr.svg" alt="https://pop-club.github.io/kanji-tane/ を開く QR コード" width="180" height="180"><p class="sub">スマホや タブレットの カメラで 読み取ると、このアプリが 開きます。<br>https://pop-club.github.io/kanji-tane/</p></div>
       <h2>プライバシー</h2>
       <ul>
-        <li>手書きの文字の読み取りは、すべてこの端末の中で行います。手書きの文字や学習の記録を、外部に送ることはありません。</li>
+        <li>手書きの文字の読み取りは、すべてこの端末の中で行います。学習の記録を外部に送ることはありません。手書きの文字を送るのは、下の2つの場合だけです。</li>
         <li id="aReport" hidden>「ただしく かいたのに まちがいに なった」「まちがえて かいたのに せいかいに なった」を押したときだけ、その字の手書きの線（画像と座標）と読み取りの結果を、読み取りの改善のために開発者へ送ります。名前や学習の記録は送りません。</li>
+        <li id="aAuto" hidden>保護者の方が「がくしゅう データ」で協力をオンにしたときは、判定ミスかもしれない字の手書きも自動で送ります（はじめはオフ）。</li>
         <li>アカウント登録はありません。Cookie も使いません。</li>
         <li>学習の記録は、この端末のブラウザ（IndexedDB）にだけ保存されます。</li>
         <li>1回開くと、アプリのファイル（問題・手本）をこの端末にとっておき、次からは通信がなくても使えます（漢検の級の問題と中学からの手本は、使ったことのあるものだけ）。ホーム画面に追加することもできます。</li>

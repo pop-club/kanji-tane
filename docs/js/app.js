@@ -320,7 +320,7 @@
     if (h === 'quiz') renderQuizPick();
     if (h === 'weak') renderWeak();
     if (h === 'print') renderPrint();
-    if (h === 'data') renderData();
+    if (h === 'data') { renderData(); renderAutoSetting(); }
     if (h === 'about') renderAbout();
     show(h);
     updateExportHint(h);
@@ -837,6 +837,7 @@
         if (!btn.dataset.marked) {
           delete btn.dataset.armed; btn.classList.remove('armed'); btn.innerHTML = btn.dataset.label;
           btn.dataset.marked = '1';
+          it.reported = true;
           pending = 'recog';
           $('tFb').firstChild.className = 'fb recog';
           $('tFb').querySelector('.verdict').textContent = label;
@@ -933,6 +934,32 @@
         msg.textContent = K('[送:おく]れませんでした。[記録:きろく]は [直:なお]したよ。もう[一度:いちど] おすと [送:おく]りなおせます'); msg.className = 'rmsg ng'; msg.hidden = false;
       })
       .then(function () { if (timer) clearTimeout(timer); });
+  }
+  // ---------- 読み取りの改善への協力（保護者が オンにしたときだけ。はじめは オフ） ----------
+  // 判定ミスかもしれない字を「次へ」のときに送る。中身は 報告ボタンと同じ（名前や学習の記録は入れない）
+  var AUTO_KEY = 'kt-auto-report', AUTO_COUNT = 'kt-auto-count', AUTO_PER_DAY = 5, AUTO_CLOSE = 1.15;
+  function autoOn() { try { return !!REPORT_URL && localStorage.getItem(AUTO_KEY) === '1'; } catch (e) { return false; } }
+  // 送る理由。null = 送らない
+  function autoReason(ch, cands, j) {
+    if (j.result === 'retry') return 'auto_gaveup';   // 3回書いても 画数が合わない・読み取れない
+    if (j.result === 'wrong') return cands.slice(0, 3).some(function (c) { return c.char === ch; }) ? 'auto_wrong_near' : null;   // まちがい判定だが 出題の字が上位
+    return cands[1] && cands[1].score < cands[0].score * AUTO_CLOSE ? 'auto_correct_close' : null;   // 正解だが 2位と僅差
+  }
+  function autoSend(it) {
+    var a = it.auto; it.auto = null;
+    if (!a || it.reported || !autoOn() || navigator.onLine === false) return;   // 報告ボタンで送った字は 送らない
+    try {
+      var d = new Date(), today = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+      var saved = String(localStorage.getItem(AUTO_COUNT) || '').split(':');
+      var sent = saved[0] === today ? saved[1].split('') : [];   // きょう送った字
+      if (sent.length >= AUTO_PER_DAY || sent.indexOf(a.ch) >= 0) return;
+      localStorage.setItem(AUTO_COUNT, today + ':' + sent.concat(a.ch).join(''));
+      var body = reportPayload(a.type, { ch: a.ch, strokes: a.strokes, q: it.q, tries: it.tries, seenAs: a.seenAs });
+      body.strokeData.auto = true;   // 受け取り側で 手動の報告と分けられるように
+      body.strokeData.word = it.parts ? it.word : null;
+      fetch(REPORT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow' })
+        .catch(function () {});
+    } catch (e) {}
   }
   function finishItem(result, seenAs) {
     var it = cur();
@@ -1047,6 +1074,8 @@
       finishItem('wrong', j.seenAs);
     }
     it.top = cands.slice(0, 5).map(function (c) { return c.char; }).join('');
+    var why = answered && !it.peeked && autoReason(it.ch, cands, j);
+    if (why) it.auto = { type: why, ch: it.ch, strokes: pad.strokes256(), seenAs: it.seenAs };
   };
   // 画数のヒントを出して書き直しても直らなかった：まちがいとして記録し「にがて」に入れる（取り消しは できる）
   function giveUpStrokes(std) {
@@ -1071,7 +1100,7 @@
     it.parts.forEach(function (q) {
       if (q.ok) return;
       var c = R.recognize(q.strokes, { width: q.size, height: q.size }, 10), j = judgeWritten(c, q.ch, q.strokes.length);
-      q.reason = j.reason; q.res = j.result; q.seenAs = j.seenAs; q.ok = j.result === 'correct';
+      q.reason = j.reason; q.res = j.result; q.seenAs = j.seenAs; q.cands = c; q.judged = j; q.ok = j.result === 'correct';
       var std = STD_STROKES[q.ch]; q.mismatch = !!std && !R.strokeOk(q.ch, std, q.strokes.length);
       if (q.main) it.top = c.slice(0, 5).map(function (x) { return x.char; }).join('');
     });
@@ -1102,6 +1131,15 @@
       feedback('wrong', K('[残念:ざんねん]'), names(wrong) + K('が [違:ちが]ったよ。[答:こた]えは この [言葉:ことば]。'), true, true);
       finishItem('wrong', (it.parts.filter(function (q) { return q.main; })[0] || {}).seenAs);
     }
+    if (answered && !it.peeked) autoPickWord(it);
+  }
+  function autoPickWord(it) {
+    var list = it.parts.filter(function (q) { return q.strokes && q.judged; }).map(function (q) {
+      var why = autoReason(q.ch, q.cands, q.judged);
+      return why && { type: why, ch: q.ch, seenAs: q.seenAs, strokes: q.strokes.map(function (st) { return st.map(function (p) { return [Math.round(p[0] * 256 / q.size), Math.round(p[1] * 256 / q.size)]; }); }) };
+    }).filter(Boolean);
+    // まちがいかもしれない字を、僅差の正解より先に
+    it.auto = list.filter(function (x) { return x.type !== 'auto_correct_close'; })[0] || list[0] || null;
   }
   $('tSkip').onclick = function () {
     if (!session) return;   // 最後の問題で2回おしたときなど（テストはもう終わっている）
@@ -1114,6 +1152,7 @@
     if (!session) return;   // 最後の問題で2回おしたときなど（テストはもう終わっている）
     var it = cur();
     it.result = pending;
+    autoSend(it);
     // 「もういちど」は答えを見た直後なので、記録（にがて・おぼえた）は変えない
     if (!it.again) applyRec(it, pending);
     saveSession(session.items.filter(function (x) { return x.result; }));   // 1問ごとに保存（とちゅうで とじても のこる）
@@ -1785,6 +1824,16 @@
     if (on) el.textContent = K('[記録:きろく]の ひかえを [作:つく]ろう');
   }
   function fmtDate(t) { var d = new Date(t); return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
+  function renderAutoSetting() {
+    $('dAutoCard').hidden = !REPORT_URL;
+    $('dAuto').checked = autoOn();
+  }
+  $('dAuto').onchange = function () {
+    var on = this.checked;
+    if (on && !window.confirm('保護者の方が 操作してください。\n判定ミスかもしれない字の手書きを、開発者へ自動で送ります。オンにしますか？')) { this.checked = false; return; }
+    try { if (on) localStorage.setItem(AUTO_KEY, '1'); else localStorage.removeItem(AUTO_KEY); } catch (e) {}
+    this.checked = autoOn();
+  };
   // 保存に失敗したとき（容量がいっぱい など）。じゃまにならないように しばらく出して消す
   var saveErrTimer = null, saveErrAt = 0;
   Store.onError = function () {
@@ -1900,6 +1949,7 @@
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].forEach(function (g) { (hasGrade(g) ? ok : soon).push(g); });
     var nm = function (g) { return g <= 6 ? '小' + g : GRADE_NAME[g]; };
     if ($('aReport')) $('aReport').hidden = !REPORT_URL;
+    if ($('aAuto')) $('aAuto').hidden = !REPORT_URL;
     $('aRange').textContent = '問題があるのは ' + ok.map(function (g) { return nm(g) + '（' + GRADE_TOTAL[g] + '字）'; }).join('・') + ' です。' +
       (soon.length ? soon.map(nm).join('・') + ' は準備中です。' : '') +
       ' 手書きの読み取りは、小学校の1026字、中学・高校の1110字（漢検4級〜2級）、JIS第1・第2水準の常用外の4223字（漢検準1級・1級の目安）に対応しています。中学からの字の手本は漢検モードにしたときに、準1級・1級の手本はその字をテストするときに読みこみます。' +
