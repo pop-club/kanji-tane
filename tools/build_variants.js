@@ -1,6 +1,7 @@
 // よくある書き方の手本（KanjiVG の筆画を書きかえたもの）を作る
 //  五: 2画目を下の横線の近くまでまっすぐ伸ばし、3画目を2画目より少し左から始める形。
 //      この形で書くと 王 に読まれやすかった（実際の書き方の記録で確認）。
+//  子: 3画目の横棒が短い形（中山の実地報告「子の判定が厳しい」2026-12-25）。
 //  遜遡謎餌餅: 許容字形（下の別ブロック）。
 // 全体の検証: 小学校の字3078サンプルで判定は変わらず、記録した五7つは まちがい0（正解5・書き直し2）
 // usage: node tools/build_variants.js <kanjivg/kanji> vendor/kanjivg-refs/kvg-refs-variants.js
@@ -23,6 +24,11 @@ const list = [];
     const f = R.features(K.distort([b[0], v2, v3, s4], 1), box).map((s) => s.map((p) => [Math.round(p[0]), Math.round(p[1])]));
     list.push(['五', 4, f]);
   }
+}
+{ // 子: 3画目の横棒を短く書くと 干 に読まれやすかった（横棒を手本の68%にした形）
+  const b = K.loadKVG('子'), xs = b[2].map((p) => p[0]), cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const f = R.features([b[0], b[1], b[2].map(([x, y]) => [cx + (x - cx) * 0.68, y])], box);
+  list.push(['子', 3, f.map((s) => s.map((p) => [Math.round(p[0]), Math.round(p[1])]))]);
 }
 // 遜・遡・謎・餌・餅: 常用漢字表の許容字形（KanjiVG の Hyougai の形。標準より1画少ない）
 for (const ch of '遜遡謎餌餅') {
