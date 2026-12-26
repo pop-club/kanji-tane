@@ -141,6 +141,15 @@
     }
     return false;
   }
+  // にがての字で、さいごの まちがいより あとに 今日 正解したか。今日の分は おわりなので、あしたまで「きょうの ふくしゅう」に出さない（中山の決定 2026-12-26）
+  function doneToday(r, now) {
+    var today = new Date(now || Date.now()).toDateString(), h = r.history || [];
+    if (r.status !== 'weak') return false;
+    for (var i = h.length - 1; i >= 0 && h[i].r !== 'wrong'; i--) {
+      if (h[i].r === 'correct' && new Date(h[i].at).toDateString() === today) return true;
+    }
+    return false;
+  }
   function applyResult(ch, qid, result) {
     var r = rec(ch), now = Date.now();
     if (result === 'correct') {
@@ -169,7 +178,7 @@
   }
   function reviewList() {
     var all = Store.all(), now = Date.now();
-    return Object.keys(all).filter(function (ch) { return inMode(ch) && (all[ch].status === 'weak' || isDue(all[ch], now)); })
+    return Object.keys(all).filter(function (ch) { return inMode(ch) && (all[ch].status === 'weak' ? !doneToday(all[ch], now) : isDue(all[ch], now)); })
       .sort(function (a, b) { return (all[a].lastAt || 0) - (all[b].lastAt || 0); });
   }
 
@@ -514,11 +523,12 @@
   // ---------- ホーム ----------
   function renderHome() {
     var rv = reviewList();
-    var weak = Object.keys(Store.all()).filter(function (ch) { return inMode(ch) && Store.get(ch).status === 'weak'; }).length;
+    var weakChars = Object.keys(Store.all()).filter(function (ch) { return inMode(ch) && Store.get(ch).status === 'weak'; }), weak = weakChars.length;
+    var later = weakChars.some(function (ch) { return doneToday(Store.get(ch)); });   // 今日の分は おわった にがての字が あるか
     $('hReview').textContent = rv.length;
     $('hWeak').textContent = weak;
     $('hReviewBtn').disabled = !rv.length;
-    $('hReviewBtn').textContent = rv.length ? K('[苦手:にがて]を [復習:ふくしゅう] する（') + Math.min(rv.length, 10) + K('[問:もん]）') : K('[復習:ふくしゅう]する [漢字:かんじ]は ないよ');
+    $('hReviewBtn').textContent = rv.length ? K('[苦手:にがて]を [復習:ふくしゅう] する（') + Math.min(rv.length, 10) + K('[問:もん]）') : later ? K('[今日:きょう]の [分:ぶん]は おわり！ つづきは あした') : K('[復習:ふくしゅう]する [漢字:かんじ]は ないよ');
     var html = '', big = null;
     levels().forEach(function (g) {
       if (!hasGrade(g)) {
@@ -1055,7 +1065,7 @@
     // 1回めは画数のヒントを出して書き直し、2回めも画数がちがえば理由を伝えてまちがいにする。
     var std = STD_STROKES[it.ch], n = pad.strokes().length, mismatch = !!std && !R.strokeOk(it.ch, std, n);
     if (j.result === 'correct') {
-      feedback('correct', K('[正解:せいかい]！'), it.peeked ? peekNote() : it.again ? K('[今度:こんど]は [書:か]けたね。あと2[回:かい]、[違:ちが]う [日:ひ]に [書:か]けたら「[覚:おぼ]えた」に なるよ。') : '', true, false);
+      feedback('correct', K('[正解:せいかい]！'), it.peeked ? peekNote() : it.again ? K('[今度:こんど]は [書:か]けたね。[次:つぎ]の テストで [書:か]けて、[別:べつ]の [日:ひ]にも [書:か]けたら「[覚:おぼ]えた」に なるよ。') : '', true, false);
       finishItem('correct');
       if (it.peeked) pending = 'recog';   // 書き順を見たあとの正解は 記録に入れない
     } else if (mismatch && !it.strokeHinted) {
@@ -1643,6 +1653,10 @@
       (recog ? K(' [読:よ]み[取:と]れなかった ') + recog + K('字は [間違:まちが]いに していません。') : '') +
       (peeked ? K(' [書:か]き[順:じゅん]を [見:み]た ') + peeked + K('字は [記録:きろく]に [入:い]れていません。') : '') +
       (again.length ? K(' もう[一度:いちど]：') + again.filter(function (x) { return x.result === 'correct'; }).length + ' / ' + again.length + K('字 [書:か]けました。') : '');
+    // にがての字は、その日に 正解しても にがてのまま。つづきが あしたに あることを 伝える
+    if (items.some(function (x) { var r = x.result === 'correct' && Store.get(x.ch); return r && doneToday(r); })) {
+      $('rNote').textContent += ' ' + K('[正解:せいかい]した [苦手:にがて]の [漢字:かんじ]は、つづきは あした。あしたも [書:か]けたら「[覚:おぼ]えた」に なるよ。');
+    }
     function row(x) {
       return '<div class="ritem' + (x.again ? ' again' : '') + '"><span class="k">' + esc(x.word || x.ch) + '</span><span class="q qline">' + renderQ(x.parts ? x.mq : x.q, x.result === 'correct' ? 'answer' : 'wrong') +
         '</span><span class="pill ' + x.result + '">' + (x.again ? K('もう[一度:いちど] ') : '') + K(x.peeked && x.result === 'recog' ? '[書:か]き[順:じゅん]を [見:み]た' : PILL[x.result]) + '</span></div>';
