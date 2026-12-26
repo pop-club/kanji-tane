@@ -208,8 +208,13 @@
    */
   var base = null, extras = [], kvgRefs = [], candidateSet = null, useExtras = true, useKvg = true;
   var replaced = {};
+  // 元の手本（ref-patterns.js）が まだ届いていなければ、空のまま つかまずに 待つ。手本と候補の設定は 覚えておき、届いてから 使う
+  function takeBase() {
+    if (!base && KC.refPatterns && KC.refPatterns.length) base = KC.refPatterns;
+    return !!base;
+  }
   function rebuild() {
-    if (!base) base = KC.refPatterns;
+    if (!takeBase()) return 0;
     var covered = {};
     if (useExtras) extras.forEach(function (p) { covered[p[0]] = true; });
     if (useKvg) kvgRefs.forEach(function (p) { covered[p[0]] = true; });
@@ -233,9 +238,9 @@
   function setUseKvg(v) { useKvg = !!v; rebuild(); }
   // 認識対象の文字を絞り込む（例：常用漢字のみ）。null で全パターンに戻す。
   function setCandidateSet(chars) {
-    if (!base) base = KC.refPatterns;
     candidateSet = null;
     if (chars) { candidateSet = {}; Array.from(chars).forEach(function (c) { candidateSet[c] = true; }); }
+    if (!takeBase()) return 0;
     rebuild();
     return base.filter(function (p) { return !candidateSet || candidateSet[p[0]]; }).length;
   }
