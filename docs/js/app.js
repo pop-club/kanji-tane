@@ -898,7 +898,7 @@
     try {
       if (strokes.length) {
         cands = R.recognize(strokes, { width: 256, height: 256 }, 10);
-        judged = judgeWritten(cands, it.ch, strokes.length);
+        judged = judgeWritten(cands, it.ch, strokes);
       }
     } catch (e) {}
     var mp = it.parts ? it.parts.filter(function (p) { return p.main; })[0] : null;
@@ -1005,7 +1005,7 @@
     if (practiceBusy) return;
     var it = cur(), padEl = $('tPad');
     var cands = R.recognize(pad.strokes(), { width: pad.size(), height: pad.size() }, 10);
-    var j = judgeWritten(cands, it.ch, pad.strokes().length), ok = j.result === 'correct';
+    var j = judgeWritten(cands, it.ch, pad.strokes()), ok = j.result === 'correct';
     padEl.classList.remove('ok', 'ng'); void padEl.offsetWidth;
     if (ok) {
       practiceOk++;
@@ -1030,7 +1030,7 @@
   // 書き直し：いまの線を うすく残して、枠をあける
   function keepAsGhost(p) { p.setGhost(p.strokes()); p.clear(); }
   // 画面で書いた字の判定。画数が標準とちがう字は正解にしない
-  function judgeWritten(cands, ch, strokes) { return R.judge(cands, ch, { std: STD_STROKES[ch], strokes: strokes }); }
+  function judgeWritten(cands, ch, paths) { return R.judge(cands, ch, { std: STD_STROKES[ch], strokes: paths.length, paths: paths }); }
   $('tUndo').onclick = function () { pad.undo(); };
   $('tClear').onclick = function () { pad.clear(); };
   $('tAnswer').onclick = function () {
@@ -1040,7 +1040,7 @@
     var it = cur();
     if (it.parts) { answerWord(it); return; }
     var cands = R.recognize(pad.strokes(), { width: pad.size(), height: pad.size() }, 10);
-    var j = judgeWritten(cands, it.ch, pad.strokes().length);
+    var j = judgeWritten(cands, it.ch, pad.strokes());
     it.tries++;
     // 画数がちがうと読み取れないことが多い（例: 五の2画目と3画目をつなげる）。
     // 1回めは画数のヒントを出して書き直し、2回めも画数がちがえば理由を伝えてまちがいにする。
@@ -1107,7 +1107,7 @@
     var tops = [];
     it.parts.forEach(function (q) {
       if (q.ok) return;
-      var c = R.recognize(q.strokes, { width: q.size, height: q.size }, 10), j = judgeWritten(c, q.ch, q.strokes.length);
+      var c = R.recognize(q.strokes, { width: q.size, height: q.size }, 10), j = judgeWritten(c, q.ch, q.strokes);
       q.reason = j.reason; q.res = j.result; q.seenAs = j.seenAs; q.cands = c; q.judged = j; q.ok = j.result === 'correct';
       var std = STD_STROKES[q.ch]; q.mismatch = !!std && !R.strokeOk(q.ch, std, q.strokes.length);
       if (q.main) it.top = c.slice(0, 5).map(function (x) { return x.char; }).join('');
@@ -1444,7 +1444,7 @@
     var it = dCur(), step = DSTEPS[it.step], padEl = $('dPad');
     var cands = R.recognize(dpad.strokes(), { width: dpad.size(), height: dpad.size() }, 10);
     var std = STD_STROKES[it.ch], n = dpad.strokes().length;
-    var ok = judgeWritten(cands, it.ch, n).result === 'correct';
+    var ok = judgeWritten(cands, it.ch, dpad.strokes()).result === 'correct';
     padEl.classList.remove('ok', 'ng'); void padEl.offsetWidth;
     if (ok) {
       dBusy = true; dpad.setInk('--ok'); dpad.lock(true); padEl.classList.add('ok');
