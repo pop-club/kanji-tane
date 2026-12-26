@@ -43,11 +43,13 @@ for out in build docs; do
   mkdir -p "$out/q" && cp "$QTMP"/*.js "$out/q/"
   # オフライン用（Service Worker）とホーム画面に追加するための manifest。sw.js にバージョンを書きこみ、更新すると新しいキャッシュの名前になる
   PRE=$(grep -o '<script src="[^"]*"' "$out/index.html" | sed 's/^<script src=//' | paste -sd, -)
-  sed "s#__APP_VERSION__#$VER#g; s#__PRECACHE__#$PRE#" sw.js > "$out/sw.js"
   cp manifest.webmanifest "$out/"
   cp -r vendor/kanjicanvas vendor/kanjivg-refs "$out/vendor/"
   # 手本の小数を1けたに丸めて 6.7MB → 2.2MB にする（認識の結果は変わらない: tools/minify_check.js）
   python3 tools/minify_refs.py vendor/kanjicanvas/ref-patterns.js "$out/vendor/kanjicanvas/ref-patterns.js"
+  # js の大きさ（バイト）も sw.js に書く。空や 途中までのファイルを とっておかないため
+  SIZES=$(cd "$out" && find js q vendor -name '*.js' | sort | while read -r f; do printf '"%s":%d,' "$f" "$(wc -c < "$f")"; done | sed 's/,$//')
+  sed "s#__APP_VERSION__#$VER#g; s#__PRECACHE__#$PRE#; s#__SIZES__#$SIZES#" sw.js > "$out/sw.js"
   touch "$out/.nojekyll"
   # Google Search Console の確認用ファイル（リポジトリ直下に置いたもの）も公開する
   for f in google*.html; do [ -f "$f" ] && cp "$f" "$out/"; done

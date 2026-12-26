@@ -200,6 +200,18 @@
   function loadData(src, has) {
     return loadScript(src).then(function () { return has() ? null : loadScript(src); }).then(function () { if (!has()) throw new Error('no data'); });
   }
+  // 読みかけのファイルを おぼえておき、もう一度 頼まれたら 続きを待つ。長く届かないときだけ 新しく読みなおす。
+  // おそい回線で 同じファイルを何本も読まないように、読みなおすまでの間は 3分 → 6分 → 12分 と のばす。前の分が先に届いたら それを使う
+  function keepLoading(box, key, start) {
+    var cur = box[key];
+    if (cur && Date.now() - cur.at <= cur.wait) return cur.p;
+    var old = cur && cur.p, now = start();
+    var next = box[key] = { at: Date.now(), wait: cur ? cur.wait * 2 : 180000, p: new Promise(function (res, rej) {
+      now.then(res, rej); if (old) old.then(res, function () {});
+    }) };
+    next.p.catch(function () { if (box[key] === next) delete box[key]; });
+    return next.p;
+  }
   // 画面の上の 読みこみの知らせ。start（テスト・練習を始めるとき）→ base（はじめの準備）→ mid（中学の手本）の順に、残っているものを出す。
   // 片方が終わっても、もう片方の「読み込めませんでした」は 消さない
   var loadText = { start: '', base: '', mid: '' };
@@ -207,6 +219,7 @@
   var startHere = null;   // 読みこみを始めたときの 画面と級のままか
   function setLoad(kind, text) { loadText[kind] = text; paintLoad(); }
   function paintLoad() {
+    if (netHere && !netHere()) netMsg('');
     var start = loadText.start && startHere && startHere() ? loadText.start : '';
     $('loadstate').textContent = K(start || loadText.base || (mode === 'kanken' || !ready ? loadText.mid : ''));
   }
@@ -233,18 +246,14 @@
     12: { src: 'kanjivg-refs/kvg-refs-12.js', has: function () { return window.POPKANJI_KVG_REFS_12; }, apply: extApply(12) }
   };
   // refsUsed: 読み取りに使えるようにした手本。始めてよいかは、ファイルが届いたかではなく これで決める。
-  // 時間切れのあとに届いた手本も、届いたときに使えるようにする。もう一度 試したときは、読みかけの続きを待つ（3分たっても届かなければ 読みなおす）
+  // 時間切れのあとに届いた手本も、届いたときに使えるようにする。もう一度 試したときは、読みかけの続きを待つ（keepLoading）
   var refsUsed = {}, refsLoading = {};
   function loadRefs(name, ms) {
     if (refsUsed[name]) return Promise.resolve();
-    var f = REF_FILES[name], cur = refsLoading[name];
-    if (!cur || Date.now() - cur.at > 180000) {
-      cur = refsLoading[name] = { at: Date.now(), p: loadData('vendor/' + f.src, f.has).then(function () {
-        f.apply(); refsUsed[name] = true;
-      }) };
-      cur.p.catch(function () { if (refsLoading[name] === cur) delete refsLoading[name]; });
-    }
-    return Promise.race([cur.p, new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, ms || 60000); })]);
+    var f = REF_FILES[name], p = keepLoading(refsLoading, name, function () {
+      return loadData('vendor/' + f.src, f.has).then(function () { f.apply(); refsUsed[name] = true; });
+    });
+    return Promise.race([p, new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, ms || 60000); })]);
   }
   function loadMidRefs() { return loadRefs('mid'); }
   function loadExtRefs(lv) { return loadMidRefs().then(function () { return loadRefs(lv); }); }
@@ -273,9 +282,9 @@
   var baseFailed = false;
   // 小さい画面の テスト・練習の途中では 上の知らせが見えないので、書く枠の下にも短く出す（読めるまで 出したままにする。ボタンには重ねない）
   function tellBase() {
-    var on = baseFailed && !ready;
-    if ($('tBase').hidden === !on) return;
-    ['tBase', 'dBase'].forEach(function (id) { $(id).hidden = !on; });
+    var on = baseFailed && !ready, t = on && !(answered && !practicing);   // テストで答えたあとは「つぎへ」のじゃまになるので 出さない
+    if ($('tBase').hidden === !t && $('dBase').hidden === !on) return;
+    $('tBase').hidden = !t; $('dBase').hidden = !on;
     if (session && pad) { fitPad(); pad.redraw(); }
     if (drill && dpad) { dFitPad(); dpad.redraw(); }
   }
@@ -307,14 +316,7 @@
   function loadGrade(g) {
     g = String(g);
     if (QD[g]) { addGrade(g); return Promise.resolve(); }
-    var q = qLoading[g];
-    if (!q || Date.now() - q.at > 180000) {   // 3分たっても 返事が来なければ 読みなおす
-      q = qLoading[g] = { at: Date.now(), p: loadData('q/' + g + '.js', function () { return QD[g]; }).then(function () {
-        addGrade(g);
-      }) };
-      q.p.catch(function () { if (qLoading[g] === q) delete qLoading[g]; });
-    }
-    return q.p;
+    return keepLoading(qLoading, g, function () { return loadData('q/' + g + '.js', function () { return QD[g]; }).then(function () { addGrade(g); }); });
   }
   // 字の問題データがまだなら、その学年のファイルを読む Promise（ぜんぶあれば null）
   function needChars(chars) {
@@ -326,8 +328,11 @@
   function needGrade(g) { return needChars(gradeChars(g)); }
   // 読みこみの知らせ（画面の下）。テスト中でも見えるように固定で出す
   var netTimer = null;
-  function netMsg(text, bad) {
+  var netHere = null;
+  // here: この知らせが いまの画面・級のものか（ちがう画面や級に移ったら paintLoad で消す）
+  function netMsg(text, bad, here) {
     var el = $('netMsg'); if (!el) return;
+    netHere = text && here || null;
     clearTimeout(netTimer);
     el.textContent = text || '';
     el.classList.toggle('ng', !!bad);
@@ -338,20 +343,23 @@
     return K('[通信:つうしん]できないので [問題:もんだい]を [読:よ]み[込:こ]めませんでした。インターネットに つないでから もう[一度:いちど] [試:ため]してね');
   }
   // wait（Promise）が終わってから then を動かす。そのあいだ ボタン（btns）を おせなくする。失敗したら知らせて ボタンを もどす
-  var dataBusy = false;
+  var dataBack = null, waitNo = 0;
+  function pickKey() { return [mode, pickGrade, pickKind, dPickGrade].join('/'); }
   function waitData(wait, then, btns) {
-    if (dataBusy) return;
-    dataBusy = true;
+    if (dataBack) dataBack();   // 前の読みこみを待っているあいだに ほかを選んだときは、新しいほうだけを待つ
+    var no = ++waitNo;
     btns = (btns || []).map($).filter(Boolean);
     var was = btns.map(function (b) { return b.disabled; });
     btns.forEach(function (b) { b.disabled = true; });
-    var from = location.hash;
+    var from = location.hash, pick = pickKey(), here = function () { return location.hash === from && pick === pickKey(); };
     netMsg('');   // 前の「読み込めませんでした」は けす
-    var showT = setTimeout(function () { netMsg(K('[問題:もんだい]を [読:よ]み[込:こ]み[中:ちゅう]…')); }, 150);
-    function back() { dataBusy = false; clearTimeout(showT); btns.forEach(function (b, i) { b.disabled = was[i]; }); }
+    var showT = setTimeout(function () { if (here()) netMsg(K('[問題:もんだい]を [読:よ]み[込:こ]み[中:ちゅう]…'), false, here); }, 150);
+    function back() { dataBack = null; clearTimeout(showT); btns.forEach(function (b, i) { b.disabled = was[i]; }); }
     // つながったまま 返事が来ないときも、ずっと待たせない（45秒で あきらめる。あとで届けば 次は すぐ使える）
     var limit = new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, 45000); });
-    Promise.race([wait, limit]).then(function () { back(); netMsg(''); if (location.hash === from) then(); }, function () { back(); netMsg(netFailText(), true); });
+    dataBack = back;
+    Promise.race([wait, limit]).then(function () { if (no !== waitNo) return; back(); netMsg(''); if (here()) then(); },
+      function () { if (no !== waitNo) return; back(); netMsg(''); if (here()) netMsg(netFailText(), true, here); });
   }
   function setMode(m) {
     if (m === mode || session) return;
@@ -803,12 +811,12 @@
     var wait = ensureRefs(need);
     if (wait) {
       $('gStart').disabled = true;
-      var from = location.hash, pick = appMode() + '/' + pickGrade + '/' + pickKind;
+      var no = ++waitNo, from = location.hash, pick = appMode() + '/' + pickGrade + '/' + pickKind;
       var here = startHere = function () { return location.hash === from && pick === appMode() + '/' + pickGrade + '/' + pickKind; };
       setLoad('start', '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…（[初:はじ]めてのときは [少:すこ]し [時間:じかん]が かかります）');
-      netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
-      wait.then(function () { setLoad('start', ''); netMsg(''); $('gStart').disabled = false; if (here()) startTest(mode, grade, chars); },
-        function () { setLoad('start', ''); netMsg(''); if (here()) netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('gStart').disabled = false; });
+      netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'), false, here);
+      wait.then(function () { if (no !== waitNo) return; setLoad('start', ''); netMsg(''); $('gStart').disabled = false; if (here()) startTest(mode, grade, chars); },
+        function () { if (no !== waitNo) return; setLoad('start', ''); netMsg(''); if (here()) netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true, here); $('gStart').disabled = false; });
       return;
     }
     quitArmed = false; $('tQuit').textContent = K('やめる');   // 前のテストの「本当に やめる？」を持ちこさない
@@ -832,6 +840,7 @@
     el.className = 'padcount' + (std && R.strokeOk(curCh(), std, n) ? ' ok' : std && n > std ? ' over' : '');
   }
   function updateAnswerBtn() {
+    tellBase();
     if (drill) dUpdateBtns();
     if (!pad || !session) return;
     var n = pad.strokes().length;
@@ -891,6 +900,11 @@
     var min = writing ? 230 : 150;
     var size = Math.max(min, Math.min(full, avail));
     if (size < full) w.style.width = size + 'px';
+    // 枠をせまくしたら 知らせが2行に折り返したとき：そのぶん もう少し せまくする
+    if (size < full && !$('tBase').hidden) {
+      var over = Math.ceil(w.lastElementChild.getBoundingClientRect().bottom + window.scrollY - vh + 4);
+      if (over > 0 && size > min) w.style.width = Math.max(min, size - over) + 'px';
+    }
     // 書き直しの知らせで ボタンが画面の下に出たときは、答えるボタンまで見えるように少しだけ動かす
     if (writing && !fb.hidden && !answered) {
       var b = $('tControls').getBoundingClientRect().bottom;
@@ -1369,12 +1383,12 @@
     var wait = ensureRefs(chars);
     if (wait) {
       $('dStart').disabled = true;
-      var from = location.hash, pick = appMode() + '/' + dPickGrade;
+      var no = ++waitNo, from = location.hash, pick = appMode() + '/' + dPickGrade;
       var here = startHere = function () { return location.hash === from && pick === appMode() + '/' + dPickGrade; };
       setLoad('start', '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…');
-      netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
-      wait.then(function () { setLoad('start', ''); netMsg(''); $('dStart').disabled = false; if (here()) startDrill(chars, opt); },
-        function () { setLoad('start', ''); netMsg(''); if (here()) netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('dStart').disabled = false; });
+      netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'), false, here);
+      wait.then(function () { if (no !== waitNo) return; setLoad('start', ''); netMsg(''); $('dStart').disabled = false; if (here()) startDrill(chars, opt); },
+        function () { if (no !== waitNo) return; setLoad('start', ''); netMsg(''); if (here()) netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true, here); $('dStart').disabled = false; });
       return;
     }
     useCandidates(chars);
@@ -1733,7 +1747,7 @@
   var PILL = { correct: '[正解:せいかい]', wrong: '[間違:まちが]い', recog: '[読:よ]み[取:と]れず' };
   // まちがえた問題で、書けなかった字。熟語では、最後に書いたときに 書けていなかった字を ぜんぶ（書かずに「わからない」なら 出題の字だけ）
   function missedChars(x) {
-    var list = (x.parts || []).filter(function (p) { return p.main ? x.rec === 'wrong' : p.res && p.res !== 'correct'; });
+    var list = (x.parts || []).filter(function (p) { return p.res ? p.res !== 'correct' : p.main && x.rec === 'wrong'; });
     return list.length ? uniq(list.map(function (p) { return p.ch; })) : [x.ch];
   }
   // プリント用。問題のない字（嬋娟の「娟」など）しか なければ、出題の字の問題（その熟語が入っている）にする

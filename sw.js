@@ -20,18 +20,30 @@ var PLAIN = ['manifest.webmanifest', 'icons/icon.svg', 'icons/favicon-32.png', '
 var NAV_TIMEOUT = 6000;
 
 // 頼んだファイルが本当に届いたか。学校のフィルターや Wi-Fi の案内ページが 代わりに返ることがあり、それは とっておかない
+// js は 大きさも くらべる（空や 途中までのファイルを とっておくと、次の版まで 直らないため）
+var SIZES = {__SIZES__};
 function good(url, r) {
   var type = (r && r.headers.get('content-type')) || '';
-  return !!r && r.ok && r.type === 'basic' && !/text\/html/i.test(type) && (!/\.js(\?|$)/.test(url) || /javascript/i.test(type));
+  if (!r || !r.ok || r.type !== 'basic' || /text\/html/i.test(type)) return Promise.resolve(false);
+  var path = new URL(url, self.registration.scope).href.slice(self.registration.scope.length).split(/[?#]/)[0];
+  if (!/\.js$/.test(path)) return Promise.resolve(true);
+  if (!/javascript/i.test(type)) return Promise.resolve(false);
+  if (!SIZES[path]) return Promise.resolve(true);
+  return r.clone().arrayBuffer().then(function (b) { return b.byteLength === SIZES[path]; }, function () { return false; });
+}
+// 返事が 60秒 来なければ あきらめる（届きはじめたら、おそくても 最後まで待つ）
+function ask(u, mode) {
+  var stop = new AbortController(), t = setTimeout(function () { stop.abort(); }, 60000);
+  return fetch(new Request(u, { cache: mode }), { signal: stop.signal }).then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
 }
 // はじめに とっておくファイル。ちがうものが返ったら、ブラウザのキャッシュを使わずに もう一度だけ取る。だめなら 入れなおしは つぎの機会に
 function keep(c, u, mode) {
-  return fetch(new Request(u, { cache: mode || 'default' })).then(function (r) {
-    return good(u, r) ? r : fetch(new Request(u, { cache: 'reload' }));
-  }).then(function (r) {
-    if (!good(u, r)) throw new Error('bad ' + u);
-    return c.put(u, r);
-  });
+  return ask(u, mode || 'default').then(function (r) {
+    return good(u, r).then(function (ok) {
+      if (ok) return r;
+      return ask(u, 'reload').then(function (r2) { return good(u, r2).then(function (ok2) { if (!ok2) throw new Error('bad ' + u); return r2; }); });
+    });
+  }).then(function (r) { return c.put(u, r); });
 }
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(SHELL).then(function (c) {
@@ -103,10 +115,10 @@ self.addEventListener('fetch', function (e) {
   var again = /[?&]r=\d+/.test(req.url), key = req.url.replace(/[?&]r=\d+/, '');
   function load() {
     return fetch(req).then(function (r) {
-      if (good(req.url, r)) {
-        var copy = r.clone();
-        e.waitUntil(caches.open(RUN).then(function (c) { return c.put(key, copy); }).catch(function () {}));
-      }
+      var copy = r.clone();
+      e.waitUntil(good(req.url, copy).then(function (ok) {
+        return ok ? caches.open(RUN).then(function (c) { return c.put(key, copy); }) : null;
+      }).catch(function () {}));
       return r;
     });
   }
