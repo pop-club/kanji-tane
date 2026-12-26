@@ -286,6 +286,50 @@ async function main() {
     await page.context().close();
   }
 
+  console.log('おぼえた（違う日の2回め・1週間後の再確認）');
+  {
+    const DAY = 86400000, day0 = new Date(2027, 0, 10, 10, 0).getTime();
+    const page = await open('sho');
+    // n日後の h時に、大 を1回テストして 記録を返す（ok = 正しく書く / false = わからない）
+    const test = async (n, h, ok) => {
+      await page.clock.setFixedTime(day0 + n * DAY + (h - 10) * 3600000);
+      await page.goto(base + '?d=' + n + '-' + h + '#weak');
+      await page.locator('#wTabs button').nth(0).click();
+      await page.waitForSelector('#wGroups button');
+      for (const b of await page.locator('#wGroups button[aria-pressed=true]').all()) await b.click();
+      await page.locator('#wGroups button').filter({ hasText: '大' }).first().click();
+      await page.click('#wTest');
+      await ready(page, '#tPad', '#v-test:not([hidden])');
+      let again = '';
+      if (ok) await answer(page, await strokesOf(page, '大'));
+      else { await page.click('#tSkip'); await page.click('#tNext'); again = await answer(page, await strokesOf(page, '大')); }
+      await page.click('#tNext');
+      await page.waitForSelector('#v-result:not([hidden])');
+      return Object.assign({ again }, await record(page, '大'));
+    };
+    const sum = (r) => JSON.stringify({ status: r.status, streak: r.streak, reviewAt: r.reviewAt });
+    let r = await test(0, 10, true);
+    check('1回め: おぼえかけ', r.status === 'candidate', sum(r));
+    r = await test(0, 23, true);
+    check('同じ日の2回め: おぼえかけのまま', r.status === 'candidate' && r.streak === 2, sum(r));
+    r = await test(1, 0, true);
+    const due = r.reviewAt;
+    check('次の日の正解: おぼえた、1週間後に再確認', r.status === 'mastered' && due === day0 + 8 * DAY - 10 * 3600000, sum(r));
+    r = await test(3, 10, true);
+    check('1週間たつ前の正解: 再確認の予定が のこる', r.status === 'mastered' && r.reviewAt === due, sum(r));
+    r = await test(9, 10, true);
+    check('1週間後の正解: 再確認に合格', r.status === 'mastered' && r.reviewAt === null && !!r.checkedAt, sum(r));
+    r = await test(10, 10, false);
+    check('まちがい: にがて', r.status === 'weak' && r.streak === 0, sum(r));
+    check('「もういちど」の案内は、違う日に あと2回', /あと2かい、ちがう ひに/.test(r.again), r.again.slice(0, 80));
+    r = await test(11, 10, true);
+    check('まちがいの前の日の正解は 数えない', r.status === 'weak' && r.streak === 1, sum(r));
+    r = await test(12, 10, true);
+    check('違う日に2回つづけて正解: おぼえた', r.status === 'mastered' && r.reviewAt > 0, sum(r));
+    check('おぼえた: 画面のエラーなし', !page.errors.length, page.errors.join());
+    await page.context().close();
+  }
+
   console.log('画数がちがうとき');
   {
     const page = await startChar('大', 0, 'sho');   // 0 = 小1のタブ

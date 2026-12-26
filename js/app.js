@@ -2,7 +2,7 @@
  * かんじのたね 学習アプリ
  * 画面: #home #grade #test #result #weak #print #data #about
  * 習得のきまり（指示書 7章）:
- *   はじめて正解 → おぼえかけ / まちがい → にがて / 2回つづけて正解 → おぼえた（1週間後に再確認）
+ *   はじめて正解 → おぼえかけ / まちがい → にがて / つづけて正解した2回めが べつの日 → おぼえた（1週間後に再確認）
  *   再確認でまちがい → にがてに戻す / 読み取れなかった・判定ミスは まちがいにしない
  */
 (function () {
@@ -133,12 +133,21 @@
     return Store.get(ch) || { char: ch, grade: QG[ch] || 0, status: 'new', correct: 0, wrong: 0, streak: 0, recogErr: 0, history: [] };
   }
   function isDue(r, now) { return r.status === 'mastered' && r.reviewAt && r.reviewAt <= (now || Date.now()); }
+  // さいごの まちがいより あとに、今日より前の日の 正解が あるか（同じ日に 2回 正解しただけでは「おぼえた」にしない。中山の決定 2026-12-26）
+  function correctOnOtherDay(r, now) {
+    var today = new Date(now).toDateString(), h = r.history || [];
+    for (var i = h.length - 1; i >= 0 && h[i].r !== 'wrong'; i--) {
+      if (h[i].r === 'correct' && new Date(h[i].at).toDateString() !== today) return true;
+    }
+    return false;
+  }
   function applyResult(ch, qid, result) {
     var r = rec(ch), now = Date.now();
     if (result === 'correct') {
       r.correct++; r.streak++;
-      if (r.status === 'mastered') { r.reviewAt = null; r.checkedAt = now; }       // 再確認に合格
-      else if (r.streak >= 2) { r.status = 'mastered'; r.masteredAt = now; r.reviewAt = now + REVIEW_AFTER; }
+      if (r.status === 'mastered') {
+        if (isDue(r, now)) { r.reviewAt = null; r.checkedAt = now; }   // 再確認に合格。1週間たつ前の正解では、再確認の予定を のこす
+      } else if (r.streak >= 2 && correctOnOtherDay(r, now)) { r.status = 'mastered'; r.masteredAt = now; r.reviewAt = now + REVIEW_AFTER; }
       else if (r.status !== 'weak') r.status = 'candidate';
     } else if (result === 'wrong') {
       r.wrong++; r.streak = 0; r.status = 'weak'; r.reviewAt = null;
@@ -516,7 +525,7 @@
         html += '<div class="level soon"><span></span><span>' + K(SHORT_NAME[g]) + '</span><span class="bar"></span><span class="n">' + K('[準備中:じゅんびちゅう]') + '</span></div>';
         return;
       }
-      // 数字は「せいかいした字（おぼえた＋おぼえかけ）」。おぼえた は2回つづけて正解したときなので、1回めのテストでは 0 のまま
+      // 数字は「せいかいした字（おぼえた＋おぼえかけ）」。おぼえた は べつの日にも つづけて正解したときなので、1回めのテストでは 0 のまま
       var chars = gradeChars(g), c = statusCounts(chars), t = chars.length, done = c.mastered + c.candidate, tested = t - c.new;
       var st = plantStage(done, t, c.mastered);
       plantInfo[g] = { st: st, done: done, total: t, mastered: c.mastered, candidate: c.candidate };
@@ -1070,7 +1079,7 @@
     // 1回めは画数のヒントを出して書き直し、2回めも画数がちがえば理由を伝えてまちがいにする。
     var std = STD_STROKES[it.ch], n = pad.strokes().length, mismatch = !!std && !R.strokeOk(it.ch, std, n);
     if (j.result === 'correct') {
-      feedback('correct', K('[正解:せいかい]！'), it.peeked ? peekNote() : it.again ? K('[今度:こんど]は [書:か]けたね。[別:べつ]の [日:ひ]にも [書:か]けたら「[覚:おぼ]えた」に なるよ。') : '', true, false);
+      feedback('correct', K('[正解:せいかい]！'), it.peeked ? peekNote() : it.again ? K('[今度:こんど]は [書:か]けたね。あと2[回:かい]、[違:ちが]う [日:ひ]に [書:か]けたら「[覚:おぼ]えた」に なるよ。') : '', true, false);
       finishItem('correct');
       if (it.peeked) pending = 'recog';   // 書き順を見たあとの正解は 記録に入れない
     } else if (mismatch && !it.strokeHinted) {
