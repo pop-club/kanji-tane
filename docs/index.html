@@ -202,6 +202,9 @@ body.dlg-open { overflow: hidden; }
 .qk { line-height: 1.2; white-space: nowrap; }
 .qtext { font-size: clamp(1.6rem, 4.2vw, 2.6rem); font-family: var(--font-kanji); }
 .blank { display: inline-block; width: 1.1em; height: 1.1em; border: 3px solid var(--accent); border-radius: 8px; vertical-align: middle; background: var(--accent-soft); box-sizing: border-box; }
+/* 手本が読めないときの知らせ（書く枠の下。ボタンに重ねない） */
+.basemsg { margin: 0; padding: 6px 10px; border: 1px solid var(--ng); border-radius: 10px; background: var(--ng-bg); font-size: .85rem; line-height: 1.45; }
+.basemsg[hidden] { display: none; }
 .wordnav { display: flex; align-items: center; gap: 12px; }
 .wordnav .btn { flex: none; min-height: 44px; padding: 0 14px; }
 .wordnav .wn { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -264,6 +267,8 @@ body.dlg-open { overflow: hidden; }
   .writer { width: auto; display: grid; grid-template-columns: max(170px, calc(100vh - 96px)) 124px; align-content: start; gap: 8px; }
   .writer > .pad { grid-row: 1 / -1; align-self: start; }
   .writer > :not(.pad) { grid-column: 2; align-self: start; }
+  .writer > .basemsg { font-size: .72rem; line-height: 1.35; padding: 5px 7px; }
+  #v-test .writer:has(> .basemsg:not([hidden])) { grid-template-rows: auto auto auto 1fr; }
   .controls { grid-template-columns: 1fr; }
   .controls .btn { min-height: 46px; font-size: .88rem; }
   #tNextRow .btn { min-height: 46px; padding: 0 8px; }
@@ -659,6 +664,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
       </div>
       <div class="writer">
         <div class="pad" id="tPad"><div class="padcount" id="tCount" hidden></div><div class="stamp" id="tStamp" aria-hidden="true"></div><div class="padhint" id="tPadHint" data-k="ここに [指:ゆび]や ペンで [書:か]こう">ここに ゆびや ペンで かこう</div></div>
+        <p class="basemsg" id="tBase" role="status" hidden data-k="[通信:つうしん]できないので、[準備:じゅんび]が できません。つながるまで [待:ま]ってね"></p>
         <div class="wordnav" id="tWordNav" hidden>
           <button class="btn" id="tPrev" data-k="◀ [前:まえ]の [字:じ]">◀ まえの じ</button>
           <span class="wn" id="tWordPos"></span>
@@ -708,6 +714,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
       </div>
       <div class="writer">
         <div class="pad" id="dPad"><div class="padcount" id="dCountN" hidden></div><div class="stamp" id="dStamp" aria-hidden="true"></div></div>
+        <p class="basemsg" id="dBase" role="status" hidden data-k="[通信:つうしん]できないので、[準備:じゅんび]が できません。つながるまで [待:ま]ってね"></p>
         <div class="dmsg" id="dMsg" aria-live="polite"></div>
         <div class="controls">
           <button class="btn" id="dUndo" data-k="1[画:かく] [消:け]す">1かく けす</button>
@@ -890,7 +897,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
         <li>1回開くと、アプリのファイル（問題・手本）をこの端末にとっておき、次からは通信がなくても使えます（漢検の級の問題と中学からの手本は、使ったことのあるものだけ）。ホーム画面に追加することもできます。</li>
       </ul>
       <h2>バージョン</h2>
-      <p>いまの バージョン：<b id="aVer">2026.12.26-1658</b></p>
+      <p>いまの バージョン：<b id="aVer">2026.12.26-2042</b></p>
       <p>サイトを 新しくしたのに 前のままのときは、このボタンを おしてください。学習の記録は 消えません。</p>
       <button class="btn small" id="aUpdate" style="align-self:flex-start">あたらしい バージョンを よみこむ</button>
       <p class="msg" id="aUpMsg" aria-live="polite"></p>
@@ -927,12 +934,12 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </footer>
 </div>
 
-<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.26-1658"></script>
-<script src="js/joyo.js?v=2026.12.26-1658"></script>
-<script src="js/recognizer.js?v=2026.12.26-1658"></script>
-<script src="js/store.js?v=2026.12.26-1658"></script>
-<script src="js/pad.js?v=2026.12.26-1658"></script>
-<script src="js/stroke-counts.js?v=2026.12.26-1658"></script>
+<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.26-2042"></script>
+<script src="js/joyo.js?v=2026.12.26-2042"></script>
+<script src="js/recognizer.js?v=2026.12.26-2042"></script>
+<script src="js/store.js?v=2026.12.26-2042"></script>
+<script src="js/pad.js?v=2026.12.26-2042"></script>
+<script src="js/stroke-counts.js?v=2026.12.26-2042"></script>
 <!-- 育ち具合を大きく見る -->
 <div class="pdlg" id="plantDlg" hidden>
   <div class="pbox" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
@@ -941,7 +948,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </div>
 </div>
 
-<script src="js/grades.js?v=2026.12.26-1658"></script>
-<script src="js/app.js?v=2026.12.26-1658"></script>
+<script src="js/grades.js?v=2026.12.26-2042"></script>
+<script src="js/app.js?v=2026.12.26-2042"></script>
 </body>
 </html>

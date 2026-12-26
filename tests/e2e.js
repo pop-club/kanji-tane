@@ -730,6 +730,100 @@ async function main() {
     })()]);
   }
 
+  console.log('読みなおしの間・保存の確認・横向き');
+  {   // ほかのページの js にも効くので 1つだけで流す
+    // 2. 空や 途中までの js は とっておかない
+    const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+    const page = await context.newPage();
+    let first = true, bad = true;
+    fault = (url, res) => {
+      if (!/js\/(app|store)\.js/.test(url)) return false;
+      if (first && /store/.test(url)) { first = false; return false; }
+      if (/app/.test(url) && !fault.seen) { fault.seen = true; return false; }
+      if (!bad) return false;
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }); res.end(/app/.test(url) ? '' : '(function () {}());'); return true;
+    };
+    await page.goto(base); await page.waitForFunction(() => window.PopKanjiStore && !document.querySelector('#loadstate').textContent, null, { timeout: 60000 });
+    await page.waitForTimeout(4000);
+    const kept = await page.evaluate(async () => { for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) if (/js\/(app|store)\.js/.test(r.url)) { const b = await (await (await caches.open(k)).match(r)).text(); if (b.length < 1000) return r.url; } return ''; });
+    bad = false; await page.reload(); await page.waitForFunction(() => window.PopKanjiStore && !document.querySelector('#loadstate').textContent, null, { timeout: 60000 });
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    check('空の js: とっておかず、開き直すと 使えて オフラインの準備もできる', !kept, kept);
+    fault = null; await context.close();
+  }
+  await Promise.all([(async () => {
+    // 1. とてもおそい回線: 3分 → 6分 と間をのばし、同じファイルを 何本も読まない。前の分が届いたら それで始める
+    const page = await open('sho');
+    await page.addInitScript(() => { const s = window.setTimeout, n = Date.now.bind(Date); window.__skip = 0; Date.now = () => n() + window.__skip; window.setTimeout = (f, t, ...a) => s(f, t === 45000 ? 300 : t, ...a); });
+    let n = 0, go; const gate = new Promise((r) => { go = r; });
+    await page.context().route(/\/q\/12\.js/, async (r) => { n++; if (n === 1) { await gate; r.continue(); } });
+    await page.click('#modeSw button[data-m=kanken]');
+    await page.goto(base + '?slow#grade'); await page.click('#gList .grade[data-g="12"]');
+    const seen = [];
+    for (let i = 0; i < 9; i++) { await page.click('#gStart'); await page.waitForTimeout(500); seen.push(n); await page.evaluate(() => { window.__skip += 100000; }); }
+    go(); await page.waitForTimeout(1000);
+    if (await page.locator('#v-test').isHidden()) await page.click('#gStart').catch(() => {});
+    await page.waitForSelector('#v-test:not([hidden])', { timeout: 60000 });
+    check('おそい回線: 15分で 読みなおしは3本まで、前の分が届いたら始まる', n <= 3 && seen[1] === 1 && n >= 2, seen.join());
+    await page.context().close();
+  })(), (async () => {
+    // 3. スマホ横向きの熟語テスト: ボタンが 画面の中に収まる
+    for (const [w, h] of [[844, 390], [667, 375]]) {
+      const page = await open('kanken'); await page.setViewportSize({ width: w, height: h });
+      await page.goto(base + '#grade'); await page.click('#gList .grade[data-g="65"]'); await page.click('#gKind button[data-kind=word]'); await page.click('#gStart');
+      await ready(page, '#tPad', '#v-test:not([hidden])'); await page.waitForTimeout(300);
+      const o = await page.evaluate(() => Math.round(Math.max(...[...document.querySelectorAll('#v-test .writer button')].filter((x) => x.offsetParent).map((x) => x.getBoundingClientRect().bottom)) - innerHeight));
+      check(`横向き ${w}x${h} の熟語テスト: ボタンが 画面に収まる`, o <= 0, String(o));
+      await page.context().close();
+    }
+  })(), (async () => {
+    // 4. 出題の字が 画数ちがい、となりの字が まちがい → 2字とも プリントと表に出る
+    const page = await open('kanken');
+    await page.goto(base + '#grade'); await page.click('#gKind button[data-kind=word]');
+    await page.goto(base + '#weak'); await page.locator('#wTabs button').nth(0).click();
+    await page.locator('#wGroups button').filter({ hasText: '大' }).first().click(); await page.click('#wTest');
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    for (let t = 0; t < 3 && !(await page.locator('#tNext').isVisible()); t++) for (const [c, sp] of [['大', true], ['国', false]]) {
+      if (await page.locator('#tNext').isVisible()) break;
+      await write(page, '#tPad', await strokesOf(page, c, sp)); await page.click('#tAnswer'); await page.waitForTimeout(150);
+    }
+    await page.click('#tNext'); await page.click('#tSkip'); await page.click('#tNext'); await page.waitForSelector('#v-result:not([hidden])');
+    const btn = await page.locator('#rPrint').innerText();
+    await page.goto(base + '#data');
+    const t = (await page.locator('#dWrong tbody').innerText()).replace(/\s+/g, ' ');
+    check('熟語: 出題の字の画数ちがいも プリントと「よくまちがえる字」に入る', /（2字）/.test(btn) && /大 1回/.test(t) && /学 1回/.test(t), btn + ' / ' + t);
+    await page.context().close();
+  })(), (async () => {
+    // 5. 別の級・画面へ移ったら 下の知らせを消す。6. 後から選んだ級だけを待つ
+    const page = await open('kanken');
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    const gates = {}; for (const g of [11, 12]) gates[g] = new Promise((r) => { gates['go' + g] = r; });
+    await page.context().route(/kvg-refs-1[12]\.js/, async (r) => { const g = /1([12])\.js/.exec(r.request().url())[1]; await gates['1' + g]; r.continue(); });
+    await page.goto(base + '#grade');
+    const wait = () => page.waitForFunction(() => /読み込み中/.test(document.querySelector('#netMsg').textContent) && /手本/.test(document.querySelector('#loadstate').textContent));
+    await page.click('#gList .grade[data-g="11"]'); await page.click('#gStart'); await wait();
+    await page.click('#gList .grade[data-g="12"]');
+    const gone = await page.locator('#netMsg').isHidden();
+    await page.click('#gStart'); await wait();
+    gates.go11(); await page.waitForFunction(() => window.POPKANJI_KVG_REFS_11, null, { timeout: 60000 }); await page.waitForTimeout(500);
+    const still = await page.evaluate(() => [document.querySelector('#gStart').disabled, document.querySelector('#netMsg').hidden, document.querySelector('#v-test').hidden]);
+    gates.go12(); await page.waitForSelector('#v-test:not([hidden])', { timeout: 60000 });
+    check('別の級を選んだら 知らせが消え、後から選んだ級だけを待つ', gone && still.join() === 'true,false,true', JSON.stringify([gone, still]));
+    await page.context().close();
+  })(), (async () => {
+    // 7. 書いている途中で 枠の大きさが変わっても 線が折れない
+    const page = await open('sho');
+    await page.goto(base + '#grade'); await page.click('#gStart'); await ready(page, '#tPad', '#v-test:not([hidden])');
+    const b = await page.locator('#tPad canvas').boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.2); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.5);
+    await page.evaluate(() => { document.querySelector('#tPad').style.width = '300px'; }); await page.waitForTimeout(300);
+    const c = await page.locator('#tPad canvas').boundingBox();
+    await page.mouse.move(c.x + c.width / 2, c.y + c.height * 0.8); await page.mouse.up();
+    const bend = await page.evaluate(() => { const cv = document.querySelector('#tPad canvas'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let lo = 1e9, hi = -1; for (let y = 0; y < cv.height; y += 3) for (let x = 0; x < cv.width; x++) { const i = (y * cv.width + x) * 4; if (d[i + 3] > 200 && d[i] + d[i + 1] + d[i + 2] < 250) { lo = Math.min(lo, x); hi = Math.max(hi, x); } } return [lo, hi, cv.width]; });
+    check('書いている途中で 枠が小さくなっても 線が折れない', c.width < b.width * 0.8 && bend[1] > 0 && bend[1] - bend[0] < bend[2] * 0.08, [b.width, c.width].concat(bend).join());
+    await page.context().close();
+  })()]);
+
   console.log('画数がちがうとき');
   {
     const page = await startChar('大', 0, 'sho');   // 0 = 小1のタブ
