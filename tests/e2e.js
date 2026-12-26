@@ -349,6 +349,72 @@ async function main() {
     await page.context().close();
   }
 
+  console.log('準1級のあとの候補の字・途中の練習');
+  {
+    const has = (page, ch) => page.evaluate((c) => window.KanjiCanvas.refPatterns.some((p) => p[0] === c), ch);
+    const page = await startGrade(11, 'kanken');
+    const ext = await targetChar(page);
+    check('準1級のテスト: その級の字が 候補に入る', await has(page, ext), ext);
+    // まちがえて、その場で常用の字の練習をしてから 次の問題へ
+    await page.click('#tSkip');
+    await page.click('#tPractice');
+    await ready(page, '#dPad', '#v-drillrun:not([hidden])');
+    await page.click('#dQuit');
+    await page.waitForSelector('#v-test:not([hidden])');
+    await page.click('#tNext');
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    const ch2 = await targetChar(page), fb = await answer(page, await strokesOf(page, ch2));
+    check(`準1級: 練習から戻った 次の問題（${ch2}）も 正解になる`, /せいかい！|正解！/.test(fb), fb.slice(0, 60));
+    await page.evaluate(() => { location.hash = '#home'; });
+    await page.waitForSelector('#v-home:not([hidden])');
+    await page.click('#modeSw button[data-m=sho]');
+    await page.evaluate(() => { location.hash = '#weak'; });
+    await page.locator('#wTabs button').nth(0).click();
+    for (const b of await page.locator('#wGroups button[aria-pressed=true]').all()) await b.click();
+    await page.locator('#wGroups button').filter({ hasText: '五' }).first().click();
+    await page.click('#wTest');
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    check('準1級のあとの 小1の五: 準1級の字は 候補に入らない', !(await has(page, ext)) && !(await has(page, '丑')) && await has(page, '五'), ext);
+    check('候補の字: 画面のエラーなし', !page.errors.length, page.errors.join());
+    await page.context().close();
+  }
+
+  console.log('学習データの読みこみの確認');
+  {
+    const page = await startChar('大', 0, 'sho');
+    await answer(page, await strokesOf(page, '大'));
+    await page.click('#tNext');
+    await page.waitForSelector('#v-result:not([hidden])');
+    await page.evaluate(() => { location.hash = '#data'; });
+    await page.waitForSelector('#v-data:not([hidden])');
+    const asked = [];
+    let yes = false;
+    page.on('dialog', (d) => { asked.push(d.message()); return yes ? d.accept() : d.dismiss(); });
+    const load = async (obj) => {
+      await page.evaluate(() => { document.querySelector('#dataMsg').textContent = ''; });
+      await page.locator('#v-data input[type=file]').setInputFiles({ name: 'k.json', mimeType: 'application/json', buffer: Buffer.from(typeof obj === 'string' ? obj : JSON.stringify(obj)) });
+      await page.waitForFunction(() => document.querySelector('#dataMsg').textContent);
+      return page.locator('#dataMsg').textContent();
+    };
+    const file = { app: 'kanji-tane', version: 1, exportedAt: '2026-12-01T00:00:00.000Z', kanji: [{ char: '小', grade: 1, status: 'weak', correct: 0, wrong: 1, streak: 0, history: [] }], sessions: [] };
+    let msg = await load({ app: 'other' });
+    check('ちがうファイル: 確認を出さずに 断る', !asked.length && /データではありません/.test(msg) && !!(await record(page, '大')), msg);
+    msg = await load(file);
+    check('読みこみ: 字数を出して 確認する', asked.length === 1 && /（1字）.*（1字、2026\/12\/1/.test(asked[0]), asked.join());
+    check('やめる: 今の記録は そのまま', /やめました/.test(msg) && !!(await record(page, '大')) && !(await record(page, '小')), msg);
+    yes = true;
+    msg = await load(file);
+    check('はい: ファイルの記録に 置きかわる', /読み込みました/.test(msg) && !(await record(page, '大')) && !!(await record(page, '小')), msg);
+    await page.context().close();
+    const fresh = await open('sho');
+    let n = 0; fresh.on('dialog', (d) => { n++; d.dismiss(); });
+    await fresh.goto(base + '#data');
+    await fresh.locator('#v-data input[type=file]').setInputFiles({ name: 'k.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+    await fresh.waitForFunction(() => /読み込みました/.test(document.querySelector('#dataMsg').textContent));
+    check('記録がない端末: 確認なしで 読みこむ', n === 0, String(n));
+    await fresh.context().close();
+  }
+
   console.log('画数がちがうとき');
   {
     const page = await startChar('大', 0, 'sho');   // 0 = 小1のタブ

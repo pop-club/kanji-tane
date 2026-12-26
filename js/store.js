@@ -90,8 +90,9 @@
       return { app: 'kanji-tane', version: 1, exportedAt: new Date().toISOString(),
         kanji: Object.keys(kanji).map(function (k) { return kanji[k]; }), sessions: sessions };
     },
+    canImport: function (data) { return !!data && (data.app === 'kanji-tane' || data.app === 'Pop-Kanji') && Array.isArray(data.kanji); },
     importData: function (data) {
-      if (!data || (data.app !== 'kanji-tane' && data.app !== 'Pop-Kanji') || !Array.isArray(data.kanji)) return Promise.reject(new Error('かんじのたね のデータではありません'));
+      if (!Store.canImport(data)) return Promise.reject(new Error('かんじのたね のデータではありません'));
       return Store.reset().then(function () {
         var jobs = [];
         data.kanji.forEach(function (k) { if (k && k.char) { kanji[k.char] = k; jobs.push(write('kanji', k)); } });

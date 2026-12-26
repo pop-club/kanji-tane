@@ -223,13 +223,23 @@
     return midLoading;
   }
   // 準1級・1級の字の手本（約3MB・約8MB）は、その字をテストするときだけ読む
-  var extLoading = {}, extChars = '';
+  var extLoading = {};
+  // 読み取りの候補の字を、いま出す字に合わせる。準1級・1級の字は、その級の字を書くときだけ候補に入れる
+  // （入れたままだと、五が 丑 に読まれるなど、ほかの級の字の読み取りが 悪くなる）
+  var candKey = '';
+  function useCandidates(chars) {
+    var lv = {};
+    chars.forEach(function (ch) { if (GRADE_OF[ch] >= 11) lv[GRADE_OF[ch]] = true; });
+    var key = Object.keys(lv).sort().join();
+    if (key === candKey) return;
+    candKey = key;
+    R.setCandidateSet((window.JOYO_KANJI || '') + Object.keys(lv).map(function (k) { return GL[k] || ''; }).join(''));
+  }
+  function itemChars(it) { return [it.ch].concat((it.parts || []).map(function (p) { return p.ch; })); }
   function loadExtRefs(lv) {
     if (!extLoading[lv]) extLoading[lv] = loadMidRefs().then(function () { return loadRefs('vendor/kanjivg-refs/kvg-refs-' + lv + '.js'); }).then(function () {
       var add = window['POPKANJI_KVG_REFS_' + lv] || [];
       add.forEach(function (p) { if (!STD_STROKES[p[0]]) STD_STROKES[p[0]] = p[1]; });   // 常用外の字の画数は KanjiVG の画数
-      extChars += GL[lv] || '';
-      R.setCandidateSet((window.JOYO_KANJI || '') + extChars);
       var all = (window.POPKANJI_KVG_REFS || []).concat(window.POPKANJI_KVG_REFS_MID || []);
       [11, 12].forEach(function (k) { all = all.concat(window['POPKANJI_KVG_REFS_' + k] || []); });
       R.setKvgRefs(all);
@@ -760,6 +770,7 @@
   }
   var answered = false, pending = null, practicing = false;
   function showItem() {
+    useCandidates(itemChars(cur()));   // テストの途中で 練習の画面に行くと 変わるので、1問ごとに合わせる
     var it = cur(), n = session.items.length, k = KANJI[it.ch];
     answered = false; pending = null; practicing = false; practiceBusy = false;
     pad.setGuide(null); pad.setInk(null); $('tPad').classList.remove('ok', 'ng');
@@ -914,6 +925,7 @@
   function reportPayload(type, it) {
     var strokes = it.strokes || [];   // finishItem で 256 座標にしたもの（熟語は出題の字）
     var cands = [], judged = null;
+    useCandidates(itemChars(it));
     try {
       if (strokes.length) {
         cands = R.recognize(strokes, { width: 256, height: 256 }, 10);
@@ -1288,6 +1300,7 @@
         function () { $('loadstate').textContent = ''; netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('dStart').disabled = false; });
       return;
     }
+    useCandidates(chars);
     drill = { items: chars.map(function (ch) { return { ch: ch, done: false, misses: 0, step: 0, count: 0, peek: false }; }), idx: 0, back: opt && opt.back, word: opt && opt.word };
     $('dQuit').textContent = drill.back ? K('テストに [戻:もど]る') : K('やめる');
     if (!dpad) dpad = new window.PopKanjiPad($('dPad'), { onChange: function (n) { dShowCount(n); dUpdateBtns(); } });
@@ -1966,6 +1979,12 @@
     rd.onload = function () {
       var data;
       try { data = JSON.parse(rd.result); } catch (e) { $('dataMsg').textContent = 'ファイルを読めませんでした。かんじのたね で書き出したファイルを選んでください。'; return; }
+      // 今の記録は ファイルの記録に ぜんぶ 置きかわるので、記録があるときは 確認する
+      var now = Object.keys(Store.all()).length, when = data && data.exportedAt && new Date(data.exportedAt);
+      if (Store.canImport(data) && (now || Store.sessions().length) && !window.confirm('今の学習の記録（' + now + '字）を、ファイルの記録（' + data.kanji.length + '字' +
+        (when && !isNaN(when) ? '、' + when.toLocaleDateString('ja-JP') + ' に書き出し' : '') + '）に置き換えます。\n今の記録は消えて、元に戻せません。読み込みますか？')) {
+        $('dataMsg').textContent = '読み込みをやめました。今の記録はそのままです。'; return;
+      }
       Store.importData(data).then(function () { selected = null; $('dataMsg').textContent = '読み込みました。'; renderData(); },
         function (e) { $('dataMsg').textContent = e.message + '。かんじのたね で書き出したファイルを選んでください。'; });
     };
