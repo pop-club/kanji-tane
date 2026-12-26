@@ -75,6 +75,7 @@
     return out;
   }
   function paintText() {
+    paintLoad();
     Array.prototype.forEach.call(document.querySelectorAll('[data-k]'), function (el) { el.textContent = K(el.getAttribute('data-k')); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-ka]'), function (el) { el.setAttribute('aria-label', K(el.getAttribute('data-ka'))); });
   }
@@ -187,16 +188,27 @@
   // build.sh が付けた ?v=（バージョン）を、あとから読む手本データにも付ける
   var APP_VER = (function () { var c = document.currentScript; var m = c && /[?&]v=([^&]+)/.exec(c.src); return m ? m[1] : ''; })();
   if (/[?&]t=\d+/.test(location.search) && history.replaceState) history.replaceState(null, '', location.pathname + location.hash);   // 読みこみなおし用の ?t= を消す
+  var asked = {};
   function loadScript(src) {
+    var again = asked[src]; asked[src] = true;
     if (APP_VER) src += '?v=' + APP_VER;
+    // 2回め からは URL を変える。同じ URL だと、返事を待ったままの通信や、まちがって とっておかれたものを また使ってしまう
+    if (again) src += (APP_VER ? '&' : '?') + 'r=' + Date.now();
     return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.body.appendChild(s); });
+  }
+  // 読んだのに 中身がちがうとき（案内ページなど。ブラウザが覚えていることもある）は、その場で もう一度だけ取りなおす
+  function loadData(src, has) {
+    return loadScript(src).then(function () { return has() ? null : loadScript(src); }).then(function () { if (!has()) throw new Error('no data'); });
   }
   // 画面の上の 読みこみの知らせ。start（テスト・練習を始めるとき）→ base（はじめの準備）→ mid（中学の手本）の順に、残っているものを出す。
   // 片方が終わっても、もう片方の「読み込めませんでした」は 消さない
   var loadText = { start: '', base: '', mid: '' };
-  function setLoad(kind, text) {
-    loadText[kind] = text;
-    $('loadstate').textContent = loadText.start || loadText.base || loadText.mid;
+  // text は ふりがな付きの もとの文（モードを変えたら 漢字・ひらがなを 出しなおす）
+  var startHere = null;   // 読みこみを始めたときの 画面と級のままか
+  function setLoad(kind, text) { loadText[kind] = text; paintLoad(); }
+  function paintLoad() {
+    var start = loadText.start && startHere && startHere() ? loadText.start : '';
+    $('loadstate').textContent = K(start || loadText.base || (mode === 'kanken' || !ready ? loadText.mid : ''));
   }
   // 手本は どの順に届くか わからないので、いつも 届いているものを ぜんぶ使う（後から届いたもので 上書きしない）
   function applyRefs() {
@@ -227,8 +239,7 @@
     if (refsUsed[name]) return Promise.resolve();
     var f = REF_FILES[name], cur = refsLoading[name];
     if (!cur || Date.now() - cur.at > 180000) {
-      cur = refsLoading[name] = { at: Date.now(), p: loadScript('vendor/' + f.src).then(function () {
-        if (!f.has()) throw new Error('no data');
+      cur = refsLoading[name] = { at: Date.now(), p: loadData('vendor/' + f.src, f.has).then(function () {
         f.apply(); refsUsed[name] = true;
       }) };
       cur.p.catch(function () { if (refsLoading[name] === cur) delete refsLoading[name]; });
@@ -240,7 +251,6 @@
   // 元の手本の画数がちがう字は、KanjiVG の手本があれば元の手本を使わない（中学の字は、漢検モードで手本を読んでから効く）
   R.setReplaced('衛臨熟数歌社馬鳥鳴島進駅健散験慣敬' + '幾御驚駆騒傍離肝貫敢騎鶏駐篤乏薦駄騰駒緻鶴罵箸璃');
   // はじめの準備。基本の手本がないと 正しい字も まちがいになるので、そろうまで「準備中」のまま待つ。読めなかったら 知らせて、10秒ごとに 試しなおす
-  var swAsked = false;
   function loadBase() {
     loadRefs('base').then(function () { return loadRefs('kvg'); }).then(function () {
       return loadRefs('variants', 15000).catch(function () {});
@@ -249,22 +259,27 @@
     }).then(function () {
       ready = true;
       setLoad('base', '');
-      if (baseFailed) netMsg('');
+      baseFailed = false; tellBase();
+      registerSW();   // オフラインの準備は、手本を読みおわってから（はじめの読みこみと とりあわないように。読めないうちに始めると 失敗して やり直さない）
       updateAnswerBtn();
       if (dpad) dUpdateBtns();
     }, function () {
       baseFailed = true;
-      setLoad('base', K('[読:よ]み[取:と]りの データを [読:よ]み[込:こ]めませんでした。インターネットの つながりを [確:たし]かめてね。もう[一度:いちど] [試:ため]しています…（なおらないときは、ページを [読:よ]み[込:こ]み[直:なお]してください）'));
+      setLoad('base', '[読:よ]み[取:と]りの データを [読:よ]み[込:こ]めませんでした。インターネットの つながりを [確:たし]かめてね。もう[一度:いちど] [試:ため]しています…（なおらないときは、ページを [読:よ]み[込:こ]み[直:なお]してください）');
       tellBase();
       setTimeout(loadBase, 10000);
-    }).then(function () { if (!swAsked) { swAsked = true; registerSW(); } });   // 手本を読みおわってから（はじめの読みこみと とりあわないように）
+    });
   }
   var baseFailed = false;
-  // 小さい画面の テスト・練習の途中では 上の知らせが見えないので、下にも短く出す
+  // 小さい画面の テスト・練習の途中では 上の知らせが見えないので、書く枠の下にも短く出す（読めるまで 出したままにする。ボタンには重ねない）
   function tellBase() {
-    if (baseFailed && !ready && (session || location.hash === '#drillrun')) netMsg(K('[通信:つうしん]できないので、[準備:じゅんび]が できません。つながるまで [待:ま]ってね'), true);
+    var on = baseFailed && !ready;
+    if ($('tBase').hidden === !on) return;
+    ['tBase', 'dBase'].forEach(function (id) { $(id).hidden = !on; });
+    if (session && pad) { fitPad(); pad.redraw(); }
+    if (drill && dpad) { dFitPad(); dpad.redraw(); }
   }
-  setLoad('base', K('[読:よ]み[取:と]りの [準備中:じゅんびちゅう]…'));
+  setLoad('base', '[読:よ]み[取:と]りの [準備中:じゅんびちゅう]…');
   loadBase();
   // 読み取りの候補の字を、いま出す字に合わせる。準1級・1級の字は、その級の字を書くときだけ候補に入れる
   // （入れたままだと、五が 丑 に読まれるなど、ほかの級の字の読み取りが 悪くなる）
@@ -292,11 +307,14 @@
   function loadGrade(g) {
     g = String(g);
     if (QD[g]) { addGrade(g); return Promise.resolve(); }
-    if (!qLoading[g]) qLoading[g] = loadScript('q/' + g + '.js').then(function () {
-      if (!QD[g]) throw new Error('no data');
-      addGrade(g);
-    }).catch(function (e) { delete qLoading[g]; throw e; });
-    return qLoading[g];
+    var q = qLoading[g];
+    if (!q || Date.now() - q.at > 180000) {   // 3分たっても 返事が来なければ 読みなおす
+      q = qLoading[g] = { at: Date.now(), p: loadData('q/' + g + '.js', function () { return QD[g]; }).then(function () {
+        addGrade(g);
+      }) };
+      q.p.catch(function () { if (qLoading[g] === q) delete qLoading[g]; });
+    }
+    return q.p;
   }
   // 字の問題データがまだなら、その学年のファイルを読む Promise（ぜんぶあれば null）
   function needChars(chars) {
@@ -343,15 +361,16 @@
     paintMode();
     if (m === 'kanken' && ready && !refsUsed.mid) {
       ready = false;
-      setLoad('mid', K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
-      loadMidRefs().catch(function () { setLoad('mid', K('[手本:てほん]を [読:よ]み[込:こ]めませんでした')); })
-        .then(function () { ready = true; updateAnswerBtn(); });
+      setLoad('mid', '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…');
+      loadMidRefs().catch(function () { setLoad('mid', '[手本:てほん]を [読:よ]み[込:こ]めませんでした'); })
+        .then(function () { ready = true; paintLoad(); updateAnswerBtn(); });
     }
     route();
   }
   function paintMode() {
     Array.prototype.forEach.call(document.querySelectorAll('#modeSw button'), function (b) { b.setAttribute('aria-pressed', b.dataset.m === mode); });
     document.body.classList.toggle('kanken', mode === 'kanken');
+    netMsg('');
     paintText();
   }
   Array.prototype.forEach.call(document.querySelectorAll('#modeSw button'), function (b) { b.onclick = function () { setMode(b.dataset.m); }; });
@@ -635,6 +654,7 @@
   try { if (localStorage.getItem('kt-kind') === 'word') pickKind = 'word'; } catch (e) {}
   function appMode() { return mode; }
   function renderGrade() {
+    paintLoad();
     var html = '';
     if (levels().indexOf(pickGrade) < 0) pickGrade = mode === 'sho' ? uiGrade : levels()[0];
     $('gTitle').textContent = mode === 'kanken' ? K('どの [級:きゅう]に する？') : K('[何年生:なんねんせい]の [漢字:かんじ]？');
@@ -650,7 +670,7 @@
     $('gList').innerHTML = html;
     Array.prototype.forEach.call($('gList').querySelectorAll('.grade'), function (b) {
       b.onclick = function () {
-        pickGrade = +b.dataset.g;
+        pickGrade = +b.dataset.g; paintLoad();
         if (pickGrade <= 6) { uiGrade = pickGrade; try { localStorage.setItem('kt-grade', pickGrade); } catch (e) {} paintText(); }
         renderGrade();
       };
@@ -782,12 +802,13 @@
     items.forEach(function (it) { (it.parts || []).forEach(function (p) { need.push(p.ch); }); });
     var wait = ensureRefs(need);
     if (wait) {
-      setLoad('start', K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…（[初:はじ]めてのときは [少:すこ]し [時間:じかん]が かかります）'));
       $('gStart').disabled = true;
       var from = location.hash, pick = appMode() + '/' + pickGrade + '/' + pickKind;
+      var here = startHere = function () { return location.hash === from && pick === appMode() + '/' + pickGrade + '/' + pickKind; };
+      setLoad('start', '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…（[初:はじ]めてのときは [少:すこ]し [時間:じかん]が かかります）');
       netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
-      wait.then(function () { setLoad('start', ''); netMsg(''); $('gStart').disabled = false; if (location.hash === from && pick === appMode() + '/' + pickGrade + '/' + pickKind) startTest(mode, grade, chars); },
-        function () { setLoad('start', ''); netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('gStart').disabled = false; });
+      wait.then(function () { setLoad('start', ''); netMsg(''); $('gStart').disabled = false; if (here()) startTest(mode, grade, chars); },
+        function () { setLoad('start', ''); netMsg(''); if (here()) netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('gStart').disabled = false; });
       return;
     }
     quitArmed = false; $('tQuit').textContent = K('やめる');   // 前のテストの「本当に やめる？」を持ちこさない
@@ -797,9 +818,9 @@
       showCount(n);
       updateAnswerBtn();
     } });
+    netMsg('');   // 前の「読み込めませんでした」は けす
     go('test');
     showItem();
-    tellBase();
   }
   function cur() { return session.items[session.idx]; }
   function testGrade(k) { return session && +session.grade === SHO_ALL ? SHO_ALL : k.grade; }
@@ -1296,6 +1317,7 @@
         var o = { ch: x.ch, q: x.q.id, result: x.result, tries: x.tries, seenAs: x.seenAs, top: x.top || null };
         if (x.word) o.word = x.word;
         if (x.again) o.again = true;
+        if (x.parts && x.result === 'wrong') o.missed = missedChars(x);   // 書けなかった字（学習データの「よくまちがえる字」用）
         if (x.peeked) o.peeked = true;   // テスト中に書き順を見た（正解でも記録に入れない）
         if (x.result !== 'correct') o.strokes = x.strokes;   // まちがい・読み取れなかった字の筆跡（読み取り改善用、この端末だけ）
         return o;
@@ -1319,6 +1341,7 @@
   ];
   var drill = null, dpad = null, dBusy = false, dPickGrade = null, dPickN = 5;
   function renderDrill() {
+    paintLoad();
     if (dPickGrade === null || levels().indexOf(dPickGrade) < 0) dPickGrade = levels().indexOf(pickGrade) >= 0 ? pickGrade : levels()[0];
     $('dTitle').textContent = mode === 'kanken' ? K('どの [級:きゅう]を [練習:れんしゅう]する？') : K('[何年生:なんねんせい]の [漢字:かんじ]を [練習:れんしゅう]する？');
     var html = '';
@@ -1345,21 +1368,22 @@
     if (qwait) { waitData(qwait, function () { startDrill(chars, opt); }, ['dStart', 'tPractice', 'qdDrill']); return; }
     var wait = ensureRefs(chars);
     if (wait) {
-      setLoad('start', K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
       $('dStart').disabled = true;
       var from = location.hash, pick = appMode() + '/' + dPickGrade;
+      var here = startHere = function () { return location.hash === from && pick === appMode() + '/' + dPickGrade; };
+      setLoad('start', '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…');
       netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
-      wait.then(function () { setLoad('start', ''); netMsg(''); $('dStart').disabled = false; if (location.hash === from && pick === appMode() + '/' + dPickGrade) startDrill(chars, opt); },
-        function () { setLoad('start', ''); netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('dStart').disabled = false; });
+      wait.then(function () { setLoad('start', ''); netMsg(''); $('dStart').disabled = false; if (here()) startDrill(chars, opt); },
+        function () { setLoad('start', ''); netMsg(''); if (here()) netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('dStart').disabled = false; });
       return;
     }
     useCandidates(chars);
     drill = { items: chars.map(function (ch) { return { ch: ch, done: false, misses: 0, step: 0, count: 0, peek: false }; }), idx: 0, back: opt && opt.back, word: opt && opt.word };
     $('dQuit').textContent = drill.back ? K('テストに [戻:もど]る') : K('やめる');
     if (!dpad) dpad = new window.PopKanjiPad($('dPad'), { onChange: function (n) { dShowCount(n); dUpdateBtns(); } });
+    netMsg('');
     go('drillrun');
     dShowChar();
-    setTimeout(tellBase, 0);
   }
   function dCur() { return drill.items[drill.idx]; }
   function dShowCount(n) {
@@ -1707,15 +1731,18 @@
 
   // ---------- 結果 ----------
   var PILL = { correct: '[正解:せいかい]', wrong: '[間違:まちが]い', recog: '[読:よ]み[取:と]れず' };
-  // まちがえた問題で、書けなかった字（プリント用）。熟語では、となりの字だけ書けなかったときは その字にする
+  // まちがえた問題で、書けなかった字。熟語では、最後に書いたときに 書けていなかった字を ぜんぶ（書かずに「わからない」なら 出題の字だけ）
   function missedChars(x) {
-    if (!x.parts) return [x.ch];
-    var list = x.parts.filter(function (p) { return QG[p.ch] && (p.main ? x.rec === 'wrong' : p.res === 'wrong'); });
-    if (!list.length) list = x.parts.filter(function (p) { return QG[p.ch] && p.res !== 'correct'; });
-    return list.map(function (p) { return p.ch; });
+    var list = (x.parts || []).filter(function (p) { return p.main ? x.rec === 'wrong' : p.res && p.res !== 'correct'; });
+    return list.length ? uniq(list.map(function (p) { return p.ch; })) : [x.ch];
+  }
+  // プリント用。問題のない字（嬋娟の「娟」など）しか なければ、出題の字の問題（その熟語が入っている）にする
+  function printable(x) {
+    var list = missedChars(x).filter(function (c) { return QG[c]; });
+    return list.length ? list : [x.ch];
   }
   function missedAll() {
-    return uniq([].concat.apply([], lastResult.items.filter(function (x) { return !x.again && x.result === 'wrong'; }).map(missedChars)));
+    return uniq([].concat.apply([], lastResult.items.filter(function (x) { return !x.again && x.result === 'wrong'; }).map(printable)));
   }
   function renderResult() {
     var all = lastResult.items;
@@ -1995,9 +2022,11 @@
       }
       (x.items || []).forEach(function (it) {
         if (!it || it.result !== 'wrong' || !it.ch) return;
-        var w = wrong[it.ch] || (wrong[it.ch] = { ch: it.ch, n: 0, seen: {} });
-        w.n++;
-        if (it.seenAs && it.seenAs !== it.ch) w.seen[it.seenAs] = (w.seen[it.seenAs] || 0) + 1;
+        if (it.again && it.missed) return;   // 熟語の「もういちど」は、どの字が書けなかったかを 1回めで数えている
+        var w;
+        (Array.isArray(it.missed) ? it.missed : [it.ch]).forEach(function (c) { w = wrong[c] || (wrong[c] = { ch: c, n: 0, seen: {} }); w.n++; });   // missed がない前の記録は 出題の字
+        w = wrong[it.ch];
+        if (w && it.seenAs && it.seenAs !== it.ch) w.seen[it.seenAs] = (w.seen[it.seenAs] || 0) + 1;
       });
     });
     $('dReport').hidden = !ss.length;   // 記録がないうちは 表を出さない
