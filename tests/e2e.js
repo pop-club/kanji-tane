@@ -477,7 +477,11 @@ async function main() {
     await page.click('#tNext');
     await page.waitForSelector('#v-result:not([hidden])');
     const note = await page.locator('#rNote').innerText();
-    check('熟語: となりの字だけ ちがったときは「リストに入れていません」', /ほかの字が違った ?1問は、苦手リストに入れていません/.test(note) && !/入りました/.test(note) && !(await record(page, '大')), JSON.stringify([boxes, said.slice(0, 80), note]));
+    await page.click('#rPrint');
+    await page.waitForFunction(() => /字・/.test(document.querySelector('#pNote').textContent));
+    const sheet = await page.evaluate(() => [document.querySelector('#pNote').textContent, document.querySelector('#pSheets').innerHTML.includes('学')]);
+    check('熟語: プリントは 書けなかった となりの字（学）にする', /^1字/.test(sheet[0]) && await page.evaluate(() => { document.querySelector('#pAnswer').click(); return document.querySelector('#pSheets').textContent.includes('学'); }), JSON.stringify(sheet));
+    check('熟語: となりの字だけ ちがったときは「リストに入れていません」', /言葉の全部は書けなかった ?1問は、苦手リストに新しく入れていません/.test(note) && !/入りました/.test(note) && !(await record(page, '大')), JSON.stringify([boxes, said.slice(0, 80), note]));
     await page.context().close();
   }
   {
@@ -486,12 +490,13 @@ async function main() {
     await page.evaluate(() => window.PopKanjiStore.save({ char: '大', grade: 1, status: 'weak', history: [] }));
     await page.goto(base + '#data');
     let asked = 0; page.on('dialog', (d) => { asked++; d.accept(); });
-    for (const bad of [{ sessions: {} }, { kanji: [{ char: { a: 1 } }] }]) {
+    const small = (o) => ({ kanji: [{ char: '小', ...o }] });
+    for (const bad of [{ sessions: {} }, { kanji: [{ char: { a: 1 } }] }, { kanji: ['大', '小'] }, { kanji: [{}] }, small({ history: {} }), small({ history: ['x'] }), { sessions: [{ id: 's1', at: 1, items: {} }] }, { sessions: ['x'] }]) {
       await page.evaluate(() => { document.querySelector('#dataMsg').textContent = ''; });
       await page.locator('#dImport').setInputFiles({ name: 'k.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'kanji-tane', kanji: [{ char: '小' }], sessions: [], ...bad })) });
       await page.waitForFunction(() => document.querySelector('#dataMsg').textContent);
       const msg = await page.locator('#dataMsg').innerText();
-      check('形のこわれたファイル: 断って 記録をのこす ' + Object.keys(bad)[0], !asked && /データではありません/.test(msg) && !!(await record(page, '大')) && !(await record(page, '小')), msg);
+      check('形のこわれたファイル: 断って 記録をのこす ' + JSON.stringify(bad), !asked && /データではありません/.test(msg) && !!(await record(page, '大')) && !(await record(page, '小')), msg);
     }
     await page.context().close();
   }
@@ -514,6 +519,101 @@ async function main() {
     await page.keyboard.press('Escape');
     check('育ち具合を開いたまま 日がかわっても、閉じると 元の行に戻る', redrawn && await at() === '2', redrawn + ' ' + await at());
     await context.close();
+  }
+
+  console.log('手本が 時間切れ・失敗のとき');
+  {
+    // 60秒の時間切れを 1.5秒に、10秒ごとの試しなおしを 1秒に 縮める
+    const quick = async (mode, file, handler) => {
+      const page = await open(mode);
+      await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Network.enable'); await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+      await cdp.send('Network.setBypassServiceWorker', { bypass: true });
+      await page.addInitScript(() => { const s = window.setTimeout; window.setTimeout = (f, t, ...a) => s(f, t === 60000 ? 1500 : t === 15000 || t === 10000 ? 1000 : t, ...a); });
+      await page.context().route(file, handler);
+      await page.goto(base + '?quick#grade', { waitUntil: 'commit' });
+      return page;
+    };
+    const begin = async (page, g) => { await page.click(`#gList .grade[data-g="${g}"]`); await page.click('#gStart'); };
+    const usable = (page) => page.waitForFunction(() => !document.querySelector('#v-test').hidden && !/準備中|じゅんびちゅう/.test(document.querySelector('#tAnswer').textContent), null, { timeout: 60000 });
+    const top = (page) => page.locator('#loadstate').textContent();
+    const failed = /読み込めませんでした|よみこめませんでした/;
+    await Promise.all([(async () => {
+      let go; const gate = new Promise((r) => { go = r; }); let asked = 0;
+      const page = await quick('kanken', /kvg-refs-11\.js/, async (r) => { asked++; await gate; r.continue(); });
+      await page.waitForFunction(() => !document.querySelector('#loadstate').textContent, null, { timeout: 60000 });
+      await begin(page, 11);
+      await page.waitForFunction(() => /読み込めませんでした/.test(document.querySelector('#netMsg').textContent), null, { timeout: 60000 });
+      go();
+      await page.waitForFunction(() => window.POPKANJI_KVG_REFS_11, null, { timeout: 60000 });
+      await page.click('#gStart');
+      await usable(page);
+      const n = await page.evaluate(() => { const s = new Set(window.POPKANJI_KVG_REFS_11.map((p) => p[0])); return [window.KanjiCanvas.refPatterns.filter((p) => p[3] === 'kvg' && s.has(p[0])).length, window.POPKANJI_KVG_REFS_11.length]; });
+      check('時間切れのあとに届いた 準1級の手本も 使う', n[0] >= n[1] && asked === 1, JSON.stringify([n, asked]));
+      for (let i = 0; i < 3; i++) {
+        const ch = await targetChar(page), fb = await answer(page, await strokesOf(page, ch));
+        check(`時間切れのあと: 準1級（${ch}）が 正解になる`, /正解！/.test(fb), fb.slice(0, 60));
+        if (!(await page.locator('#tNext').isVisible())) break;
+        await page.click('#tNext');
+      }
+      await page.context().close();
+    })(), (async () => {
+      let ng = true;
+      const page = await quick('sho', /kvg-refs\.js/, (r) => (ng ? r.abort() : r.continue()));
+      await page.waitForFunction(() => /よみこめませんでした|読み込めませんでした/.test(document.querySelector('#loadstate').textContent), null, { timeout: 60000 });
+      await begin(page, 1);
+      await page.waitForSelector('#v-test:not([hidden])');
+      const ch = await targetChar(page); let st = await strokesOf(page, ch) || [[[30, 30], [200, 200]]];
+      await write(page, '#tPad', st);
+      const held = await page.locator('#tAnswer').isDisabled() && /つながるまで/.test(await page.locator('#netMsg:not([hidden])').textContent());
+      ng = false;
+      await usable(page);
+      await page.click('#tClear');
+      const fb = await answer(page, await strokesOf(page, ch));
+      check(`基本の手本が読めない間は 待たせ、読めたら 続けられる（${ch}）`, held && /せいかい！|正解！/.test(fb) && !(await top(page)), JSON.stringify([held, fb.slice(0, 50), await top(page)]));
+      await page.context().close();
+    })(), (async () => {
+      let ng = true;
+      const page = await quick('kanken', /ref-patterns\.js/, (r) => (ng ? r.abort() : r.continue()));
+      await page.waitForFunction(() => /読み込めませんでした/.test(document.querySelector('#loadstate').textContent), null, { timeout: 60000 });
+      await begin(page, 9);
+      await page.waitForSelector('#v-test:not([hidden])', { timeout: 60000 });
+      const said = await top(page);
+      check('読み取りデータが読めない: 級を始めても 知らせが残る', failed.test(said), said);
+      ng = false;
+      await usable(page);
+      check('読み取りデータが読めたら 知らせが消えて 続けられる', !(await top(page)), await top(page));
+      await page.context().close();
+    })(), (async () => {
+      const page = await quick('sho', /ref-patterns\.js/, () => {});   // 返事が来ないまま
+      await page.waitForFunction(() => /よみこめませんでした|読み込めませんでした/.test(document.querySelector('#loadstate').textContent), null, { timeout: 60000 });
+      check('返事が来ないままでも 知らせを出す', true);
+      await page.context().close();
+      const p2 = await quick('sho', /kvg-refs-variants\.js/, () => {});
+      await p2.waitForFunction(() => window.KanjiCanvas && window.KanjiCanvas.refPatterns.length > 3000 && !document.querySelector('#loadstate').textContent, null, { timeout: 60000 });
+      check('おまけの手本（variants）の返事が来なくても 始められる', true);
+      await p2.context().close();
+    })()]);
+  }
+  {
+    // 熟語: 出題の字が 読み取れなかったあとの「わからない」
+    const page = await open('kanken');
+    await page.goto(base + '#grade');
+    await page.click('#gKind button[data-kind=word]');
+    await page.goto(base + '#weak');
+    await page.locator('#wTabs button').nth(0).click();
+    await page.locator('#wGroups button').filter({ hasText: '大' }).first().click();
+    await page.click('#wTest');
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    for (const [ch, sp] of [['大', true], ['学', false]]) { await write(page, '#tPad', await strokesOf(page, ch, sp)); await page.click('#tAnswer'); await page.waitForTimeout(150); }
+    const fb = (await page.locator('#tFb').innerText()).replace(/\s+/g, ' ');
+    await page.click('#tSkip'); await page.click('#tNext');
+    await page.click('#tSkip'); await page.click('#tNext');
+    await page.waitForSelector('#v-result:not([hidden])');
+    const note = await page.locator('#rNote').innerText(), rec = await record(page, '大');
+    check('熟語: 読み取れなかった出題の字を「わからない」→ にがてに入り、案内も合う', /間違えた ?1字は苦手リストに入りました/.test(note) && !/書けなかった/.test(note) && !!rec && rec.status === 'weak', JSON.stringify([fb.slice(0, 60), note, rec && rec.status]));
+    await page.context().close();
   }
 
   console.log('画数がちがうとき');
