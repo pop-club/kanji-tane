@@ -19,6 +19,20 @@ var LATER_JS = ['vendor/kanjicanvas/ref-patterns.js', 'vendor/kanjivg-refs/kvg-r
 var PLAIN = ['manifest.webmanifest', 'icons/icon.svg', 'icons/favicon-32.png', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/qr.svg'];
 var NAV_TIMEOUT = 6000;
 
+// 頼んだファイルが本当に届いたか。学校のフィルターや Wi-Fi の案内ページが 代わりに返ることがあり、それは とっておかない
+function good(url, r) {
+  var type = (r && r.headers.get('content-type')) || '';
+  return !!r && r.ok && r.type === 'basic' && !/text\/html/i.test(type) && (!/\.js(\?|$)/.test(url) || /javascript/i.test(type));
+}
+// はじめに とっておくファイル。ちがうものが返ったら、ブラウザのキャッシュを使わずに もう一度だけ取る。だめなら 入れなおしは つぎの機会に
+function keep(c, u, mode) {
+  return fetch(new Request(u, { cache: mode || 'default' })).then(function (r) {
+    return good(u, r) ? r : fetch(new Request(u, { cache: 'reload' }));
+  }).then(function (r) {
+    if (!good(u, r)) throw new Error('bad ' + u);
+    return c.put(u, r);
+  });
+}
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(SHELL).then(function (c) {
     // ページは HTTP のキャッシュを使わずに取り、この版のページかどうか たしかめてから入れる（ちがう版なら入れなおしは つぎの機会に）
@@ -29,9 +43,7 @@ self.addEventListener('install', function (e) {
         return c.put('./', r);
       });
     }).then(function () {
-      return c.addAll(PAGE_JS.concat(LATER_JS)).then(function () {
-        return c.addAll(PLAIN.map(function (u) { return new Request(u, { cache: 'no-cache' }); }));
-      });
+      return Promise.all(PAGE_JS.concat(LATER_JS).map(function (u) { return keep(c, u); }).concat(PLAIN.map(function (u) { return keep(c, u, 'no-cache'); })));
     });
   }));
 });
@@ -87,14 +99,18 @@ self.addEventListener('fetch', function (e) {
   }
 
   // ほかのファイル: とっておいたものが先（?v= 付きなので 版がちがえば 別のファイル）。なければ通信して とっておく
-  e.respondWith(fromCache(req).then(function (hit) {
-    if (hit) return hit;
+  // &r= が付いているのは、ページの読みなおし（app.js の loadScript）。通信を先にして、届いたら もとの URL で とっておく
+  var again = /[?&]r=\d+/.test(req.url), key = req.url.replace(/[?&]r=\d+/, '');
+  function load() {
     return fetch(req).then(function (r) {
-      if (r && r.ok && r.type === 'basic') {
+      if (good(req.url, r)) {
         var copy = r.clone();
-        e.waitUntil(caches.open(RUN).then(function (c) { return c.put(req, copy); }).catch(function () {}));
+        e.waitUntil(caches.open(RUN).then(function (c) { return c.put(key, copy); }).catch(function () {}));
       }
       return r;
     });
-  }));
+  }
+  e.respondWith(again ? load().catch(function (err) {
+    return fromCache(key).then(function (hit) { if (hit) return hit; throw err; });
+  }) : fromCache(req).then(function (hit) { return hit || load(); }));
 });

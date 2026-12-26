@@ -13,7 +13,9 @@ for (const f of ['app.html', 'index.html', 'sw.js', 'manifest.webmanifest', 'bui
 execFileSync('sh', ['build.sh'], { cwd: tmp });
 const site = path.join(tmp, 'build');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
+let fault = null;   // (url, res) => true なら、このサーバーが わざと ちがう返事をした（または 返事をしない）
 const server = http.createServer((req, res) => {
+  if (fault && fault(req.url, res)) return;
   const p = decodeURIComponent(req.url.split('?')[0]);
   const f = path.join(site, p === '/' ? 'index.html' : p);
   if (!f.startsWith(site) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -530,7 +532,7 @@ async function main() {
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Network.enable'); await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
       await cdp.send('Network.setBypassServiceWorker', { bypass: true });
-      await page.addInitScript(() => { const s = window.setTimeout; window.setTimeout = (f, t, ...a) => s(f, t === 60000 ? 1500 : t === 15000 || t === 10000 ? 1000 : t, ...a); });
+      await page.addInitScript(() => { const s = window.setTimeout; window.setTimeout = (f, t, ...a) => s(f, t === 60000 ? 4000 : t === 15000 || t === 10000 ? 1000 : t, ...a); });
       await page.context().route(file, handler);
       await page.goto(base + '?quick#grade', { waitUntil: 'commit' });
       return page;
@@ -566,7 +568,7 @@ async function main() {
       await page.waitForSelector('#v-test:not([hidden])');
       const ch = await targetChar(page); let st = await strokesOf(page, ch) || [[[30, 30], [200, 200]]];
       await write(page, '#tPad', st);
-      const held = await page.locator('#tAnswer').isDisabled() && /つながるまで/.test(await page.locator('#netMsg:not([hidden])').textContent());
+      const held = await page.locator('#tAnswer').isDisabled() && /つながるまで/.test(await page.locator('#tBase:not([hidden])').textContent());
       ng = false;
       await usable(page);
       await page.click('#tClear');
@@ -614,6 +616,118 @@ async function main() {
     const note = await page.locator('#rNote').innerText(), rec = await record(page, '大');
     check('熟語: 読み取れなかった出題の字を「わからない」→ にがてに入り、案内も合う', /間違えた ?1字は苦手リストに入りました/.test(note) && !/書けなかった/.test(note) && !!rec && rec.status === 'weak', JSON.stringify([fb.slice(0, 60), note, rec && rec.status]));
     await page.context().close();
+  }
+
+  console.log('読みなおし・案内ページ・知らせ');
+  {
+    // 時間切れを 1.5秒に、試しなおしを 1秒に。window.__skip で 時計を進める
+    const quick = (page) => page.addInitScript(() => {
+      const s = window.setTimeout, n = Date.now.bind(Date); window.__skip = 0; Date.now = () => n() + window.__skip;
+      window.setTimeout = (f, t, ...a) => s(f, t === 60000 ? 4000 : t === 10000 ? 1000 : t, ...a);
+    });
+    const idle = (page) => page.waitForFunction(() => window.PopKanjiStore && !document.querySelector('#loadstate').textContent, null, { timeout: 60000 });
+    const usable = (page) => page.waitForFunction(() => !document.querySelector('#v-test').hidden && !/準備中|じゅんびちゅう/.test(document.querySelector('#tAnswer').textContent), null, { timeout: 60000 });
+    const ngMsg = (page) => page.waitForFunction(() => /読み込めませんでした/.test(document.querySelector('#netMsg').textContent), null, { timeout: 60000 });
+    const html = (res) => { res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'max-age=600' }); res.end('<html>login</html>'); return true; };
+    // 1. 返事が来ない手本を、3分たったら 新しく読みなおす（Service Worker が動いているとき）
+    let page = await open('kanken'); await quick(page);
+    await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await idle(page);
+    let hits = 0, bad = true;
+    fault = (url, res) => (/kvg-refs-11\.js/.test(url) ? (hits++, bad) : false);
+    await page.goto(base + '#grade'); await page.click('#gList .grade[data-g="11"]'); await page.click('#gStart'); await ngMsg(page);
+    const h1 = hits; bad = false;
+    await page.evaluate(() => { window.__skip = 200000; }); await page.click('#gStart'); await usable(page);
+    const c1 = await targetChar(page), f1 = await answer(page, await strokesOf(page, c1));
+    check(`返事が来ない手本: 3分後に読みなおして 正解になる（${c1}）`, h1 === 1 && hits === 2 && /正解！/.test(f1), JSON.stringify([h1, hits, f1.slice(0, 40)]));
+    await page.context().close();
+    // 2. 手本の代わりに 案内ページ（HTML）が返ったあと
+    page = await open('kanken'); await quick(page);
+    await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await idle(page);
+    bad = true; fault = (url, res) => (/kvg-refs-11\.js/.test(url) && bad ? html(res) : false);
+    await page.goto(base + '#grade'); await page.click('#gList .grade[data-g="11"]'); await page.click('#gStart'); await ngMsg(page);
+    const kept = await page.evaluate(async () => !!(await caches.match(document.querySelector('script[src*="kvg-refs-11"]').src)));
+    bad = false; await page.click('#gStart'); await usable(page);
+    check('案内ページが返ったあと: とっておかず、もう一度で 始められる', !kept, String(kept));
+    await page.waitForTimeout(500);
+    await page.context().setOffline(true); await page.goto(base + '#home'); await page.reload(); await idle(page);
+    await page.goto(base + '#grade'); await page.click('#gList .grade[data-g="11"]'); await page.click('#gStart'); await usable(page);
+    check('読みなおした手本は とっておき、通信がなくても使える', true);
+    await page.context().close();
+    // 2b. はじめての訪問で 基本の手本が 案内ページだったとき。5. 知らせは 出したまま。3. 復帰したら 消える
+    const context = await browser.newContext({ viewport: { width: 375, height: 740 } });
+    page = await context.newPage(); await quick(page);
+    bad = true; fault = (url, res) => (/kvg-refs\.js/.test(url) && bad ? html(res) : false);
+    await page.goto(base + '#grade'); await page.waitForFunction(() => /よみこめませんでした/.test(document.querySelector('#loadstate').textContent), null, { timeout: 60000 });
+    await page.click('#gList .grade[data-g="1"]'); await page.click('#gStart'); await page.waitForSelector('#v-test:not([hidden])');
+    let steady = true; for (let i = 0; i < 6; i++) { steady = steady && await page.locator('#tBase').isVisible(); await page.waitForTimeout(400); }
+    const lay = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return [r('#tBase').bottom <= r('#tControls').top, r('#tSkip').bottom <= innerHeight, document.documentElement.scrollWidth <= innerWidth]; });
+    check('読めない間の知らせ: 出したままで、ボタンに重ならない', steady && lay.every(Boolean), JSON.stringify([steady, lay]));
+    bad = false; await usable(page);
+    check('復帰したら 知らせが消える', await page.locator('#tBase').isHidden() && !(await page.locator('#loadstate').textContent()), '');
+    fault = null;
+    await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await idle(page);
+    check('案内ページのあと 開き直しても 使える', true);
+    // 3. 復帰のあと 漢検で 中学の手本を読んでいる間に 始めても「通信できない」と出さない
+    let go; const gate = new Promise((r) => { go = r; });
+    await context.route(/kvg-refs-mid/, async (r) => { await gate; r.continue(); });
+    bad = true; fault = (url, res) => (/ref-patterns\.js/.test(url) && bad ? html(res) : false);
+    const p2 = await context.newPage(); await quick(p2);
+    await p2.route(/ref-patterns/, (r) => (bad ? r.abort() : r.continue()));
+    await p2.evaluate(() => 0); await p2.goto(base + '?x=1#home');
+    await p2.waitForTimeout(1500); bad = false; await idle(p2);
+    await p2.click('#modeSw button[data-m=kanken]'); await p2.goto(base + '?x=1#grade'); await p2.click('#gList .grade[data-g="65"]'); await p2.click('#gStart'); await p2.waitForSelector('#v-test:not([hidden])');
+    check('復帰のあと: 読みこみ中に始めても「通信できない」と出さない', await p2.locator('#tBase').isHidden() && await p2.locator('#netMsg').isHidden(), '');
+    go(); fault = null; await context.close();
+  }
+  {
+    // 6. 知らせは モードに合わせて 出しなおす・ほかの級では 出さない
+    const page = await open('kanken');
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    let go; const gate = new Promise((r) => { go = r; });
+    await page.context().route(/kvg-refs-11/, async (r) => { await gate; r.abort(); });
+    await page.goto(base + '#grade'); await page.click('#gList .grade[data-g="11"]'); await page.click('#gStart');
+    await page.waitForFunction(() => /読み込み中/.test(document.querySelector('#loadstate').textContent));
+    const during = await page.locator('#loadstate').textContent();
+    await page.click('#gList .grade[data-g="65"]');
+    const other = await page.locator('#loadstate').textContent();
+    await page.click('#modeSw button[data-m=sho]'); go(); await page.waitForTimeout(500);
+    const after = await page.evaluate(() => document.querySelector('#loadstate').textContent + (document.querySelector('#netMsg').hidden ? '' : document.querySelector('#netMsg').textContent));
+    check('準1級の手本の知らせは、ほかの級や 小学生モードでは 出さない', /読み込み中/.test(during) && !other && !after, JSON.stringify([during, other, after]));
+    await page.context().close();
+  }
+  {
+    // 4. 問題のない となりの字・8. よくまちがえる字・2字とも書けなかったときの プリント
+    const word = async (tab, ch) => {
+      const page = await open('kanken');
+      await page.goto(base + '#grade'); await page.click('#gKind button[data-kind=word]');
+      await page.goto(base + '#weak'); await page.locator('#wTabs button').nth(tab).click();
+      await page.locator('#wGroups button').filter({ hasText: ch }).first().click(); await page.click('#wTest');
+      await ready(page, '#tPad', '#v-test:not([hidden])'); return page;
+    };
+    const run = async (page, chars) => {   // chars: [字, 1画多くするか]
+      for (let t = 0; t < 3 && !(await page.locator('#tNext').isVisible()); t++) for (const [c, sp] of chars) {
+        if (await page.locator('#tNext').isVisible()) break;
+        await write(page, '#tPad', await strokesOf(page, c, sp)); await page.click('#tAnswer'); await page.waitForTimeout(150);
+      }
+      await page.click('#tNext'); await page.click('#tSkip'); await page.click('#tNext'); await page.waitForSelector('#v-result:not([hidden])');
+      return page.locator('#rPrint').innerText();
+    };
+    const tabs = await (async () => { const p = await open('kanken'); await p.goto(base + '#weak'); const n = await p.locator('#wTabs button').count(); await p.context().close(); return n; })();
+    await Promise.all([(async () => {
+      const page = await word(tabs - 1, '嬋'), btn = await run(page, [['嬋', false], ['火', false]]);
+      check('1級の嬋娟: となりの字だけ まちがえても プリントできる', /（1字）/.test(btn) && await page.locator('#rPrint').isEnabled(), btn);
+      await page.context().close();
+    })(), (async () => {
+      const page = await word(0, '大'), btn = await run(page, [['大', true], ['学', true]]);
+      check('熟語で 2字とも書けなかったら 2字とも プリントする', /（2字）/.test(btn), btn);
+      await page.context().close();
+    })(), (async () => {
+      const page = await word(0, '大'); await run(page, [['大', false], ['山', false]]);
+      await page.goto(base + '#data');
+      const t = (await page.locator('#dWrong tbody').innerText()).replace(/\s+/g, ' ');
+      check('よくまちがえる字: 書けなかった となりの字（学）を数え、書けた字（大）は 数えない', /学 1回/.test(t) && !/大/.test(t), t);
+      await page.context().close();
+    })()]);
   }
 
   console.log('画数がちがうとき');
