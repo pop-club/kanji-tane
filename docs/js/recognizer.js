@@ -154,26 +154,31 @@
     var body = st.slice(0, at + 1), b = box(body);
     return tail <= 0.3 * total && b.h > 2 * b.w ? body : st;
   }
-  // 横にも たてにも 大きく動いて 曲がる線（五の3画目）が、どれだけ 曲がっているか。
-  // はね・反りが 大きいだけの 横線や たて線は、数えない
-  function bend(list) {
+  // 横にも たてにも 大きく動く線が、どれだけ 曲がっているか（v）と、書いた字の どの高さから 始まるか（top、0 = いちばん上）。
+  // minW・minH より小さい線（はね・反りが 大きいだけの 横線や たて線）は、0 と数える
+  function bends(list, minW, minH) {
     var all = box([].concat.apply([], list));
-    return Math.max.apply(null, list.map(trimHook).map(function (st) {
-      var b = box(st);
-      if (b.w < 0.25 * all.w || b.h < 0.32 * all.h) return 0;
+    return list.map(trimHook).map(function (st) {
+      var b = box(st), top = (b.y0 - all.y0) / (all.h || 1);
+      if (b.w < minW * all.w || b.h < minH * all.h) return { v: 0, top: top };
       var p = st[0], q = st[st.length - 1], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
-      return Math.max.apply(null, st.map(function (m) { return Math.abs((q[0] - p[0]) * (p[1] - m[1]) - (p[0] - m[0]) * (q[1] - p[1])) / len; })) / len;
-    }));
+      return { v: Math.max.apply(null, st.map(function (m) { return Math.abs((q[0] - p[0]) * (p[1] - m[1]) - (p[0] - m[0]) * (q[1] - p[1])) / len; })) / len, top: top };
+    });
   }
   var RESCUE = {
-    '五': { rival: '王', sure: function (v) { return v >= 0.2; } },
-    '王': { rival: '五', sure: function (v) { return v <= 0.12; } }
+    // 五: 折れた線が 1本だけで、上の横線より 下から始まる（互は 折れた線が2本、丑は いちばん上から 折れる）
+    '五': { rival: '王', sure: function (list) {
+      var bent = bends(list, 0.25, 0.32).filter(function (b) { return b.v >= 0.2; });
+      return bent.length === 1 && bent[0].top >= 0.2;
+    } },
+    // 王: 折れた線が ない。五の3画目が 短くても 見のがさないように、小さめの線も 調べる
+    '王': { rival: '五', sure: function (list) { return bends(list, 0.2, 0.15).every(function (b) { return b.v <= 0.12; }); } }
   };
   // true = 似た字（seenAs）に 読まれたけれど、形は はっきり 出題の字（調べられないときは false）
   function shapeRescue(ch, seenAs, paths) {
     var p = RESCUE.hasOwnProperty(ch) && RESCUE[ch];
     if (!p || p.rival !== seenAs || !paths || !paths.length || paths.some(function (s) { return !s.length; })) return false;
-    return p.sure(bend(paths));
+    return p.sure(paths);
   }
 
   function judge(candidates, answer, opts) {
