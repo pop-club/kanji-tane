@@ -528,7 +528,7 @@
     $('hReview').textContent = rv.length;
     $('hWeak').textContent = weak;
     $('hReviewBtn').disabled = !rv.length;
-    $('hReviewBtn').textContent = rv.length ? K('[苦手:にがて]を [復習:ふくしゅう] する（') + Math.min(rv.length, 10) + K('[問:もん]）') : later ? K('[今日:きょう]の [分:ぶん]は おわり！ つづきは あした') : K('[復習:ふくしゅう]する [漢字:かんじ]は ないよ');
+    $('hReviewBtn').textContent = rv.length ? K('[苦手:にがて]を [復習:ふくしゅう] する（') + Math.min(rv.length, 10) + K('[問:もん]）') : later ? K('つづきは あした！') : K('[復習:ふくしゅう]する [漢字:かんじ]は ないよ');
     var html = '', big = null;
     levels().forEach(function (g) {
       if (!hasGrade(g)) {

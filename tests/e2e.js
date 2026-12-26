@@ -339,7 +339,7 @@ async function main() {
     check('ふくしゅう: 結果で「つづきは あした」と伝える', note.includes('つづきは あした'), note);
     r = await record(page, '大');
     h = await home(11);
-    check('ふくしゅう: 正解した字は 今日の分から外れ、にがては のこる', /^0\|1\|true\|.*おわり！ つづきは あした/.test(h), h);
+    check('ふくしゅう: 正解した字は 今日の分から外れ、にがては のこる', /^0\|1\|true\|.*つづきは あした！/.test(h), h);
     h = await home(12);
     check('ふくしゅう: 次の日に また出る', /^1\|1\|false/.test(h), h);
     check('まちがいの前の日の正解は 数えない', r.status === 'weak' && r.streak === 1, sum(r));
