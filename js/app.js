@@ -191,43 +191,81 @@
     if (APP_VER) src += '?v=' + APP_VER;
     return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.body.appendChild(s); });
   }
-  $('loadstate').textContent = K('[読:よ]み[取:と]りの [準備中:じゅんびちゅう]…');
-  loadScript('vendor/kanjicanvas/ref-patterns.js').then(function () {
-    applyCandidates();   // 待っているあいだに 準1級・1級のテストを始めていたら、その級の字も入れる
-    return loadScript('vendor/kanjivg-refs/kvg-refs.js').then(function () {
-      // よくある書き方の手本（五の2画目が長い形など）。読めなくても動作は変わらない
-      return loadScript('vendor/kanjivg-refs/kvg-refs-variants.js').catch(function () {});
-    }).then(function () {
-      // 元の手本の画数がちがう字は、KanjiVG の手本があれば元の手本を使わない（中学の字は、漢検モードで手本を読んでから効く）
-      R.setReplaced('衛臨熟数歌社馬鳥鳴島進駅健散験慣敬' + '幾御驚駆騒傍離肝貫敢騎鶏駐篤乏薦駄騰駒緻鶴罵箸璃');
-      applyRefs();
-    }, function () {});
-  }).then(function () {
-    return mode === 'kanken' ? loadMidRefs().catch(function () {}) : null;   // 失敗しても テストの前に もう一度読む
-  }).then(function () {
-    ready = true;
-    $('loadstate').textContent = '';
-    updateAnswerBtn();
-  }, function () {
-    $('loadstate').textContent = K('[読:よ]み[取:と]りの データを [読:よ]み[込:こ]めませんでした。ページを [読:よ]み[込:こ]み[直:なお]してください。');
-  }).then(function () { registerSW(); });   // 手本を読みおわってから（はじめの読みこみと とりあわないように）
-  // 中学の字の手本（約4MB）は、漢検モードにしたときだけ読む
-  function loadRefs(src) {
-    return Promise.race([loadScript(src), new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, 60000); })]);
+  // 画面の上の 読みこみの知らせ。start（テスト・練習を始めるとき）→ base（はじめの準備）→ mid（中学の手本）の順に、残っているものを出す。
+  // 片方が終わっても、もう片方の「読み込めませんでした」は 消さない
+  var loadText = { start: '', base: '', mid: '' };
+  function setLoad(kind, text) {
+    loadText[kind] = text;
+    $('loadstate').textContent = loadText.start || loadText.base || loadText.mid;
   }
   // 手本は どの順に届くか わからないので、いつも 届いているものを ぜんぶ使う（後から届いたもので 上書きしない）
   function applyRefs() {
     R.setKvgRefs(['', '_MID', '_11', '_12'].reduce(function (all, k) { return all.concat(window['POPKANJI_KVG_REFS' + k] || []); }, []));
   }
-  var midLoading = null;
-  function loadMidRefs() {
-    if (!midLoading) midLoading = loadRefs('vendor/kanjivg-refs/kvg-refs-mid.js').then(function () {
+  function extApply(lv) {
+    return function () {
+      (window['POPKANJI_KVG_REFS_' + lv] || []).forEach(function (p) { if (!STD_STROKES[p[0]]) STD_STROKES[p[0]] = p[1]; });   // 常用外の字の画数は KanjiVG の画数
       applyRefs();
-    }).catch(function (e) { midLoading = null; throw e; });
-    return midLoading;
+    };
   }
-  // 準1級・1級の字の手本（約3MB・約8MB）は、その字をテストするときだけ読む
-  var extLoading = {};
+  // has: 本当に中身が届いたか（通信の案内ページなどが 代わりに返ることがある）。apply: 読み取りに使えるようにする
+  var REF_FILES = {
+    base: { src: 'kanjicanvas/ref-patterns.js', has: function () { return window.KanjiCanvas.refPatterns.length; }, apply: function () { applyCandidates(); } },
+    kvg: { src: 'kanjivg-refs/kvg-refs.js', has: function () { return window.POPKANJI_KVG_REFS; }, apply: applyRefs },
+    // よくある書き方の手本（五の2画目が長い形など）。読めなくても動作は変わらない
+    variants: { src: 'kanjivg-refs/kvg-refs-variants.js', has: function () { return true; }, apply: applyRefs },
+    // 中学の字の手本（約4MB）は、漢検モードにしたときだけ読む
+    mid: { src: 'kanjivg-refs/kvg-refs-mid.js', has: function () { return window.POPKANJI_KVG_REFS_MID; }, apply: function () { applyRefs(); setLoad('mid', ''); } },
+    // 準1級・1級の字の手本（約3MB・約8MB）は、その字をテストするときだけ読む
+    11: { src: 'kanjivg-refs/kvg-refs-11.js', has: function () { return window.POPKANJI_KVG_REFS_11; }, apply: extApply(11) },
+    12: { src: 'kanjivg-refs/kvg-refs-12.js', has: function () { return window.POPKANJI_KVG_REFS_12; }, apply: extApply(12) }
+  };
+  // refsUsed: 読み取りに使えるようにした手本。始めてよいかは、ファイルが届いたかではなく これで決める。
+  // 時間切れのあとに届いた手本も、届いたときに使えるようにする。もう一度 試したときは、読みかけの続きを待つ（3分たっても届かなければ 読みなおす）
+  var refsUsed = {}, refsLoading = {};
+  function loadRefs(name, ms) {
+    if (refsUsed[name]) return Promise.resolve();
+    var f = REF_FILES[name], cur = refsLoading[name];
+    if (!cur || Date.now() - cur.at > 180000) {
+      cur = refsLoading[name] = { at: Date.now(), p: loadScript('vendor/' + f.src).then(function () {
+        if (!f.has()) throw new Error('no data');
+        f.apply(); refsUsed[name] = true;
+      }) };
+      cur.p.catch(function () { if (refsLoading[name] === cur) delete refsLoading[name]; });
+    }
+    return Promise.race([cur.p, new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, ms || 60000); })]);
+  }
+  function loadMidRefs() { return loadRefs('mid'); }
+  function loadExtRefs(lv) { return loadMidRefs().then(function () { return loadRefs(lv); }); }
+  // 元の手本の画数がちがう字は、KanjiVG の手本があれば元の手本を使わない（中学の字は、漢検モードで手本を読んでから効く）
+  R.setReplaced('衛臨熟数歌社馬鳥鳴島進駅健散験慣敬' + '幾御驚駆騒傍離肝貫敢騎鶏駐篤乏薦駄騰駒緻鶴罵箸璃');
+  // はじめの準備。基本の手本がないと 正しい字も まちがいになるので、そろうまで「準備中」のまま待つ。読めなかったら 知らせて、10秒ごとに 試しなおす
+  var swAsked = false;
+  function loadBase() {
+    loadRefs('base').then(function () { return loadRefs('kvg'); }).then(function () {
+      return loadRefs('variants', 15000).catch(function () {});
+    }).then(function () {
+      return mode === 'kanken' ? loadMidRefs().catch(function () {}) : null;   // 失敗しても テストの前に もう一度読む
+    }).then(function () {
+      ready = true;
+      setLoad('base', '');
+      if (baseFailed) netMsg('');
+      updateAnswerBtn();
+      if (dpad) dUpdateBtns();
+    }, function () {
+      baseFailed = true;
+      setLoad('base', K('[読:よ]み[取:と]りの データを [読:よ]み[込:こ]めませんでした。インターネットの つながりを [確:たし]かめてね。もう[一度:いちど] [試:ため]しています…（なおらないときは、ページを [読:よ]み[込:こ]み[直:なお]してください）'));
+      tellBase();
+      setTimeout(loadBase, 10000);
+    }).then(function () { if (!swAsked) { swAsked = true; registerSW(); } });   // 手本を読みおわってから（はじめの読みこみと とりあわないように）
+  }
+  var baseFailed = false;
+  // 小さい画面の テスト・練習の途中では 上の知らせが見えないので、下にも短く出す
+  function tellBase() {
+    if (baseFailed && !ready && (session || location.hash === '#drillrun')) netMsg(K('[通信:つうしん]できないので、[準備:じゅんび]が できません。つながるまで [待:ま]ってね'), true);
+  }
+  setLoad('base', K('[読:よ]み[取:と]りの [準備中:じゅんびちゅう]…'));
+  loadBase();
   // 読み取りの候補の字を、いま出す字に合わせる。準1級・1級の字は、その級の字を書くときだけ候補に入れる
   // （入れたままだと、五が 丑 に読まれるなど、ほかの級の字の読み取りが 悪くなる）
   var candKey = '';
@@ -241,20 +279,12 @@
     R.setCandidateSet((window.JOYO_KANJI || '') + (candKey ? candKey.split(',') : []).map(function (k) { return GL[k] || ''; }).join(''));
   }
   function itemChars(it) { return [it.ch].concat((it.parts || []).map(function (p) { return p.ch; })); }
-  function loadExtRefs(lv) {
-    if (!extLoading[lv]) extLoading[lv] = loadMidRefs().then(function () { return loadRefs('vendor/kanjivg-refs/kvg-refs-' + lv + '.js'); }).then(function () {
-      var add = window['POPKANJI_KVG_REFS_' + lv] || [];
-      add.forEach(function (p) { if (!STD_STROKES[p[0]]) STD_STROKES[p[0]] = p[1]; });   // 常用外の字の画数は KanjiVG の画数
-      applyRefs();
-    }).catch(function (e) { delete extLoading[lv]; throw e; });
-    return extLoading[lv];
-  }
   function ensureRefs(chars) {
     var need = {}, mid = false;
     chars.forEach(function (ch) { var g = GRADE_OF[ch]; if (g >= 11) need[g] = true; else if (g >= 7 && g <= 10) mid = true; });
-    var lvs = Object.keys(need).filter(function (k) { return !window['POPKANJI_KVG_REFS_' + k]; });
+    var lvs = Object.keys(need).filter(function (k) { return !refsUsed[k]; });
     var list = lvs.map(function (k) { return loadExtRefs(+k); });
-    if (mid && !window.POPKANJI_KVG_REFS_MID) list.push(loadMidRefs());
+    if (mid && !refsUsed.mid) list.push(loadMidRefs());
     return list.length ? Promise.all(list) : null;
   }
   // 問題データ（q/<学年>.js）を読む。1回読めば あとは そのまま。失敗したら 次に また読みにいく
@@ -311,10 +341,10 @@
     try { localStorage.setItem('kt-mode', m); } catch (e) {}
     selected = null;
     paintMode();
-    if (m === 'kanken' && ready && !window.POPKANJI_KVG_REFS_MID) {
+    if (m === 'kanken' && ready && !refsUsed.mid) {
       ready = false;
-      $('loadstate').textContent = K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…');
-      loadMidRefs().then(function () { $('loadstate').textContent = ''; }, function () { $('loadstate').textContent = K('[手本:てほん]を [読:よ]み[込:こ]めませんでした'); })
+      setLoad('mid', K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
+      loadMidRefs().catch(function () { setLoad('mid', K('[手本:てほん]を [読:よ]み[込:こ]めませんでした')); })
         .then(function () { ready = true; updateAnswerBtn(); });
     }
     route();
@@ -752,12 +782,12 @@
     items.forEach(function (it) { (it.parts || []).forEach(function (p) { need.push(p.ch); }); });
     var wait = ensureRefs(need);
     if (wait) {
-      $('loadstate').textContent = K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…（[初:はじ]めてのときは [少:すこ]し [時間:じかん]が かかります）');
+      setLoad('start', K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…（[初:はじ]めてのときは [少:すこ]し [時間:じかん]が かかります）'));
       $('gStart').disabled = true;
       var from = location.hash, pick = appMode() + '/' + pickGrade + '/' + pickKind;
       netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
-      wait.then(function () { $('loadstate').textContent = ''; netMsg(''); $('gStart').disabled = false; if (location.hash === from && pick === appMode() + '/' + pickGrade + '/' + pickKind) startTest(mode, grade, chars); },
-        function () { $('loadstate').textContent = ''; netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('gStart').disabled = false; });
+      wait.then(function () { setLoad('start', ''); netMsg(''); $('gStart').disabled = false; if (location.hash === from && pick === appMode() + '/' + pickGrade + '/' + pickKind) startTest(mode, grade, chars); },
+        function () { setLoad('start', ''); netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('gStart').disabled = false; });
       return;
     }
     quitArmed = false; $('tQuit').textContent = K('やめる');   // 前のテストの「本当に やめる？」を持ちこさない
@@ -769,6 +799,7 @@
     } });
     go('test');
     showItem();
+    tellBase();
   }
   function cur() { return session.items[session.idx]; }
   function testGrade(k) { return session && +session.grade === SHO_ALL ? SHO_ALL : k.grade; }
@@ -1021,14 +1052,15 @@
         .catch(function () {});
     } catch (e) {}
   }
-  function finishItem(result, seenAs) {
+  function finishItem(result, seenAs, skipped) {
     var it = cur();
     answered = true; pending = result; it.seenAs = seenAs || null;
     if (it.parts) {
       var mp = it.parts.filter(function (p) { return p.main; })[0];
       it.strokes = mp && mp.strokes ? mp.strokes.map(function (st) { return st.map(function (q) { return [Math.round(q[0] * 256 / mp.size), Math.round(q[1] * 256 / mp.size)]; }); }) : [];
+      // 「わからない」は、出題の字が書けていなければ まちがい（1字のテストと同じ。読み取れなかった後でも）。
       // おぼえぐあいの記録は、出題の字そのものが書けたかどうかで決める（となりの字のまちがいでは「にがて」にしない）
-      it.rec = result === 'correct' ? 'correct' : !mp || !mp.res ? 'wrong' : mp.res === 'correct' ? null : mp.res === 'retry' && !(result === 'wrong' && mp.mismatch && mp.hinted) ? 'recog' : 'wrong';
+      it.rec = result === 'correct' ? 'correct' : !mp || !mp.res ? 'wrong' : mp.res === 'correct' ? null : skipped ? 'wrong' : mp.res === 'retry' && !(result === 'wrong' && mp.mismatch && mp.hinted) ? 'recog' : 'wrong';
     } else it.strokes = pad.strokes256();
     pad.lock(true);
     $('tControls').hidden = true; $('tSkip').hidden = true; $('tNextRow').hidden = false; $('tWordNav').hidden = true;
@@ -1206,7 +1238,7 @@
     if (answered) return;
     cur().tries++;
     feedback('wrong', cur().parts ? K('[答:こた]えは この [言葉:ことば]') : K('[答:こた]えは この [漢字:かんじ]'), K('[次:つぎ]は [書:か]けるように [練習:れんしゅう] しよう。'), true, false);
-    finishItem('wrong', null);
+    finishItem('wrong', null, true);
   };
   $('tNext').onclick = function () {
     if (!session) return;   // 最後の問題で2回おしたときなど（テストはもう終わっている）
@@ -1313,12 +1345,12 @@
     if (qwait) { waitData(qwait, function () { startDrill(chars, opt); }, ['dStart', 'tPractice', 'qdDrill']); return; }
     var wait = ensureRefs(chars);
     if (wait) {
-      $('loadstate').textContent = K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…');
+      setLoad('start', K('[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
       $('dStart').disabled = true;
       var from = location.hash, pick = appMode() + '/' + dPickGrade;
       netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'));
-      wait.then(function () { $('loadstate').textContent = ''; netMsg(''); $('dStart').disabled = false; if (location.hash === from && pick === appMode() + '/' + dPickGrade) startDrill(chars, opt); },
-        function () { $('loadstate').textContent = ''; netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('dStart').disabled = false; });
+      wait.then(function () { setLoad('start', ''); netMsg(''); $('dStart').disabled = false; if (location.hash === from && pick === appMode() + '/' + dPickGrade) startDrill(chars, opt); },
+        function () { setLoad('start', ''); netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('dStart').disabled = false; });
       return;
     }
     useCandidates(chars);
@@ -1327,6 +1359,7 @@
     if (!dpad) dpad = new window.PopKanjiPad($('dPad'), { onChange: function (n) { dShowCount(n); dUpdateBtns(); } });
     go('drillrun');
     dShowChar();
+    setTimeout(tellBase, 0);
   }
   function dCur() { return drill.items[drill.idx]; }
   function dShowCount(n) {
@@ -1674,6 +1707,16 @@
 
   // ---------- 結果 ----------
   var PILL = { correct: '[正解:せいかい]', wrong: '[間違:まちが]い', recog: '[読:よ]み[取:と]れず' };
+  // まちがえた問題で、書けなかった字（プリント用）。熟語では、となりの字だけ書けなかったときは その字にする
+  function missedChars(x) {
+    if (!x.parts) return [x.ch];
+    var list = x.parts.filter(function (p) { return QG[p.ch] && (p.main ? x.rec === 'wrong' : p.res === 'wrong'); });
+    if (!list.length) list = x.parts.filter(function (p) { return QG[p.ch] && p.res !== 'correct'; });
+    return list.map(function (p) { return p.ch; });
+  }
+  function missedAll() {
+    return uniq([].concat.apply([], lastResult.items.filter(function (x) { return !x.again && x.result === 'wrong'; }).map(missedChars)));
+  }
   function renderResult() {
     var all = lastResult.items;
     var items = all.filter(function (x) { return !x.again; }), again = all.filter(function (x) { return x.again; });
@@ -1683,10 +1726,10 @@
     var peeked = items.filter(function (x) { return x.result === 'recog' && x.peeked; }).length;
     $('rScore').textContent = ok;
     $('rOf').textContent = '/ ' + items.length + K(' [問:もん] [正解:せいかい]') + (lastResult.partial ? K('（[途中:とちゅう]で やめた ところまで）') : '');
-    // 熟語で、出題の字は まちがえていない問題（となりの字だけ ちがったなど）は、にがてリストに 入れていない
+    // 熟語で、出題の字は まちがえていない問題（となりの字だけ 書けなかったなど）は、にがてリストに 入れていない（前から入っている字は そのまま）
     var other = wrong.filter(function (x) { return x.parts && x.rec !== 'wrong'; }).length, listed = wrong.length - other;
     $('rNote').textContent = (listed ? K('[間違:まちが]えた ') + listed + K('字は [苦手:にがて]リストに [入:はい]りました。') : wrong.length ? '' : K('[間違:まちが]いは ありませんでした。')) +
-      (other ? (listed ? ' ' : '') + K('ほかの [字:じ]が [違:ちが]った ') + other + K('[問:もん]は、[苦手:にがて]リストに [入:い]れていません。') : '') +
+      (other ? (listed ? ' ' : '') + K('[言葉:ことば]の [全部:ぜんぶ]は [書:か]けなかった ') + other + K('[問:もん]は、[苦手:にがて]リストに [新:あたら]しく [入:い]れていません。') : '') +
       (recog ? K(' [読:よ]み[取:と]れなかった ') + recog + K('字は [間違:まちが]いに していません。') : '') +
       (peeked ? K(' [書:か]き[順:じゅん]を [見:み]た ') + peeked + K('字は [記録:きろく]に [入:い]れていません。') : '') +
       (again.length ? K(' もう[一度:いちど]：') + again.filter(function (x) { return x.result === 'correct'; }).length + ' / ' + again.length + K('字 [書:か]けました。') : '');
@@ -1700,11 +1743,12 @@
         '</span><span class="pill ' + x.result + '">' + (x.again ? K('もう[一度:いちど] ') : '') + K(x.peeked && x.result === 'recog' ? '[書:か]き[順:じゅん]を [見:み]た' : PILL[x.result]) + '</span></div>';
     }
     $('rList').innerHTML = items.map(row).join('') + (again.length ? '<h3 class="rsub">' + K('もう[一度:いちど] [書:か]いた [漢字:かんじ]') + '</h3>' + again.map(row).join('') : '');
-    $('rPrint').disabled = !wrong.length;
-    $('rPrint').textContent = wrong.length ? K('[間違:まちが]えた [漢字:かんじ]の プリント（') + wrong.length + '字）' : K('[間違:まちが]えた [漢字:かんじ]は ありません');
+    var missed = missedAll().length;
+    $('rPrint').disabled = !missed;
+    $('rPrint').textContent = missed ? K('[間違:まちが]えた [漢字:かんじ]の プリント（') + missed + '字）' : K('[間違:まちが]えた [漢字:かんじ]は ありません');
   }
   $('rPrint').onclick = function () {
-    printChars = uniq(lastResult.items.filter(function (x) { return !x.again && x.result === 'wrong'; }).map(function (x) { return x.ch; }));
+    printChars = missedAll();
     printFrom = 'result'; go('print');
   };
   $('rAgain').onclick = function () {
