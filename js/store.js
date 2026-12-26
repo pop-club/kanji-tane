@@ -90,7 +90,11 @@
       return { app: 'kanji-tane', version: 1, exportedAt: new Date().toISOString(),
         kanji: Object.keys(kanji).map(function (k) { return kanji[k]; }), sessions: sessions };
     },
-    canImport: function (data) { return !!data && (data.app === 'kanji-tane' || data.app === 'Pop-Kanji') && Array.isArray(data.kanji); },
+    // 今の記録を消す前に、保存できない形のデータを 断る
+    canImport: function (data) {
+      var ok = function (list, key) { return Array.isArray(list) && list.every(function (x) { return !x || !x[key] || typeof x[key] === 'string' || (key === 'id' && isFinite(x[key]) && typeof x[key] === 'number'); }); };
+      return !!data && (data.app === 'kanji-tane' || data.app === 'Pop-Kanji') && ok(data.kanji, 'char') && ok(data.sessions || [], 'id');
+    },
     importData: function (data) {
       if (!Store.canImport(data)) return Promise.reject(new Error('かんじのたね のデータではありません'));
       return Store.reset().then(function () {

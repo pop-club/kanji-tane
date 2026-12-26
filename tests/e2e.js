@@ -422,6 +422,100 @@ async function main() {
     await fresh.context().close();
   }
 
+  console.log('手本の届く順・となりの字・日付とフォーカス');
+  {
+    // 手本やデータの1つを 遅らせて、届く前に テストを始める
+    const late = async (file, level) => {
+      const page = await open('kanken');
+      await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Network.enable'); await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+      await cdp.send('Network.setBypassServiceWorker', { bypass: true });
+      let done; const gate = new Promise((r) => { done = r; });
+      await page.context().route(file, async (r) => { await gate; r.continue(); });
+      await page.goto(base + '?late#grade', { waitUntil: 'commit' });
+      await page.click(`#gList .grade[data-g="${level}"]`);
+      await page.click('#gStart');
+      await page.waitForFunction((v) => (window[v] || []).length, level >= 11 ? 'POPKANJI_KVG_REFS_' + level : 'POPKANJI_KVG_REFS_MID', { timeout: 60000 });
+      await page.waitForTimeout(300);
+      const waiting = /準備中/.test(await page.locator('#tAnswer').innerText());
+      done();
+      await ready(page, '#tPad', '#v-test:not([hidden])');
+      await page.waitForFunction(() => !/準備中/.test(document.querySelector('#tAnswer').textContent), null, { timeout: 60000 });
+      return { page, waiting };
+    };
+    const counts = (page) => page.evaluate(() => {
+      const used = window.KanjiCanvas.refPatterns, mid = new Set(window.POPKANJI_KVG_REFS_MID.map((p) => p[0]));
+      return { kvg: used.filter((p) => p[3] === 'kvg' && mid.has(p[0])).length, mid: window.POPKANJI_KVG_REFS_MID.length, base: used.filter((p) => p[3] !== 'kvg').length };
+    });
+    const [a, b2] = await Promise.all([late(/kvg-refs-variants\.js/, 9), late(/ref-patterns\.js/, 11)]);
+    let n = await counts(a.page);
+    check('基本の手本が後から届いても 中学の手本は残る', a.waiting && n.kvg >= n.mid && n.base > 1000, JSON.stringify([a.waiting, n]));
+    n = await counts(b2.page);
+    check('読み取りデータが後から届いても 手本と元の手本を使う', b2.waiting && n.kvg >= n.mid && n.base > 1000, JSON.stringify([b2.waiting, n]));
+    const c11 = await targetChar(b2.page), fb11 = await answer(b2.page, await strokesOf(b2.page, c11));
+    check(`読み取りデータが後から届いた 準1級（${c11}）も 正解になる`, /正解！/.test(fb11), fb11.slice(0, 60));
+    await a.page.context().close(); await b2.page.context().close();
+  }
+  {
+    // 熟語で 出題の字は合っていて、となりの字だけ ちがう
+    const page = await open('kanken');
+    await page.goto(base + '#grade');
+    if (await page.locator('#gKind button[data-kind=word]').isVisible()) await page.click('#gKind button[data-kind=word]');
+    await page.goto(base + '#weak');
+    await page.locator('#wTabs button').nth(0).click();
+    await page.locator('#wGroups button').filter({ hasText: '大' }).first().click();
+    await page.click('#wTest');
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    const boxes = await page.evaluate(() => document.querySelector('#tQ').innerText);
+    for (let t = 0; t < 3 && !(await page.locator('#tNext').isVisible()); t++) {
+      for (const ch of ['大', '山']) { if (await page.locator('#tNext').isVisible()) break; await write(page, '#tPad', await strokesOf(page, ch)); await page.click('#tAnswer'); await page.waitForTimeout(150); }
+    }
+    const said = await page.locator('#tFb').innerText();
+    await page.click('#tNext');
+    await page.click('#tSkip');   // 「もういちど」の問題
+    await page.click('#tNext');
+    await page.waitForSelector('#v-result:not([hidden])');
+    const note = await page.locator('#rNote').innerText();
+    check('熟語: となりの字だけ ちがったときは「リストに入れていません」', /ほかの字が違った ?1問は、苦手リストに入れていません/.test(note) && !/入りました/.test(note) && !(await record(page, '大')), JSON.stringify([boxes, said.slice(0, 80), note]));
+    await page.context().close();
+  }
+  {
+    const page = await open('sho');
+    // 形のこわれたファイル: 記録を消す前に断る
+    await page.evaluate(() => window.PopKanjiStore.save({ char: '大', grade: 1, status: 'weak', history: [] }));
+    await page.goto(base + '#data');
+    let asked = 0; page.on('dialog', (d) => { asked++; d.accept(); });
+    for (const bad of [{ sessions: {} }, { kanji: [{ char: { a: 1 } }] }]) {
+      await page.evaluate(() => { document.querySelector('#dataMsg').textContent = ''; });
+      await page.locator('#dImport').setInputFiles({ name: 'k.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'kanji-tane', kanji: [{ char: '小' }], sessions: [], ...bad })) });
+      await page.waitForFunction(() => document.querySelector('#dataMsg').textContent);
+      const msg = await page.locator('#dataMsg').innerText();
+      check('形のこわれたファイル: 断って 記録をのこす ' + Object.keys(bad)[0], !asked && /データではありません/.test(msg) && !!(await record(page, '大')) && !(await record(page, '小')), msg);
+    }
+    await page.context().close();
+  }
+  {
+    // 日本の朝8時の書き出し・日がかわったときの フォーカス
+    const context = await browser.newContext({ viewport: { width: 1000, height: 900 }, timezoneId: 'Asia/Tokyo' });
+    const page = await context.newPage();
+    await page.clock.setFixedTime(new Date('2027-01-09T23:00:00Z'));
+    await page.goto(base + '#data');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dExport')]);
+    check('書き出し: ファイル名は 端末の日付', dl.suggestedFilename() === 'kanji-tane-2027-01-10.json', dl.suggestedFilename());
+    await page.goto(base + '#home');
+    const row = '#hLevels [data-pg="2"]', at = () => page.evaluate(() => (document.activeElement.closest('#hLevels') ? document.activeElement.getAttribute('data-pg') : document.activeElement.tagName));
+    const nextDay = async (iso) => { await page.clock.setFixedTime(new Date(iso)); await page.evaluate(() => { document.querySelector('#hLevels').dataset.old = '1'; document.querySelector('#hLevels').firstElementChild.dataset.old = '1'; document.dispatchEvent(new Event('visibilitychange')); }); return page.evaluate(() => !document.querySelector('#hLevels [data-old]')); };
+    await page.locator(row).focus();
+    let redrawn = await nextDay('2027-01-10T23:00:00Z');
+    check('日がかわって描きなおしても 選んでいた行のまま', redrawn && await at() === '2', redrawn + ' ' + await at());
+    await page.keyboard.press('Enter');
+    redrawn = await nextDay('2027-01-11T23:00:00Z');
+    await page.keyboard.press('Escape');
+    check('育ち具合を開いたまま 日がかわっても、閉じると 元の行に戻る', redrawn && await at() === '2', redrawn + ' ' + await at());
+    await context.close();
+  }
+
   console.log('画数がちがうとき');
   {
     const page = await startChar('大', 0, 'sho');   // 0 = 小1のタブ
