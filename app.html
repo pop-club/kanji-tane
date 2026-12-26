@@ -297,6 +297,14 @@ body.dlg-open { overflow: hidden; }
 .fb dd { margin: 0; overflow-wrap: anywhere; }
 .fb .mline { display: inline-flex; font-size: 1rem; column-gap: .3em; }
 .fb .mline .qr { font-size: .55em; }
+.fb .overlaybtn { align-self: flex-start; }
+.fb .overlaybtn[hidden] { display: none; }
+.overlaybox { align-self: center; width: min(240px, 100%); background: #fff; border: 2px solid var(--line); border-radius: 12px; }
+.overlaybox[hidden] { display: none; }
+.overlaybox svg { display: block; width: 100%; height: auto; }
+.overlaybox text { fill: #c3d3e6; font-family: var(--font-kanji); text-anchor: middle; dominant-baseline: central; }
+.overlaybox polyline { fill: none; }
+.overlaybox g { stroke: #16232f; stroke-linecap: round; stroke-linejoin: round; }
 .fb .practice { align-self: stretch; background: var(--ok); border-color: var(--ok); color: var(--ok-ink); font-size: clamp(.95rem, 4.4vw, 1.1rem); white-space: nowrap; padding: 0 12px; box-shadow: 0 4px 0 color-mix(in srgb, var(--ok) 60%, #000); }
 .fb .practice:active { transform: translateY(2px); box-shadow: 0 2px 0 color-mix(in srgb, var(--ok) 60%, #000); }
 .fb .pmsg.ok { color: var(--ok); font-size: 1.1rem; }

@@ -812,12 +812,14 @@
     var html = '<div class="fb ' + kind + '" role="status"><div class="head">' + (showAns ? '<span class="ans' + (it.parts ? ' word' : '') + '">' + esc(it.parts ? it.word : it.ch) + '</span>' : '') + '<div><div class="verdict">' + verdict + '</div>' +
       (detail || order ? '<div>' + (detail || '') + (order ? ' <button type="button" class="orderbtn" id="tOrderBtn">▶ ' + K('[書:か]き[順:じゅん]を [見:み]る') + '</button>' : '') + '</div>' : '') + '</div></div>' + (withInfo ? infoDl(it.ch) : '') +
       (kind === 'wrong' || kind === 'recog' ? '<button class="btn practice" id="tPractice">✏️ ' + K('お[手本:てほん]を [見:み]て [練習:れんしゅう]する') + '</button><div class="pmsg" id="tPmsg" aria-live="polite"></div>' : '') +
+      (kind === 'wrong' || kind === 'recog' ? '<button type="button" class="orderbtn overlaybtn" id="tOverlay" aria-expanded="false" hidden></button><div class="overlaybox" id="tOverlayBox" hidden></div>' : '') +
       (misjudge ? '<button class="misjudge" id="tMis">' + K('[正:ただ]しく [書:か]いたのに [間違:まちが]いに なった') + '</button>' : '') +
       (kind === 'correct' ? '<button class="misjudge" id="tMisOk">' + K('[間違:まちが]えて [書:か]いたのに [正解:せいかい]に なった') + '</button>' : '') +
       '<div class="rmsg" id="tRmsg" aria-live="polite" hidden></div></div>' +
       (order ? '<div class="orderpop" id="tOrderPop" role="dialog" aria-modal="true" aria-label="' + esc(K('[書:か]き[順:じゅん]')) + '" hidden></div>' : '');
     $('tFb').innerHTML = html; $('tFb').hidden = false;
     if (order) $('tOrderBtn').onclick = function () { showOrderPop(it, order); };
+    if ($('tOverlay')) setupOverlay($('tOverlay'));
     setTimeout(fitPad, 0);
     // 間違えたときの練習は、練習モードと同じ画面（大きな書く枠）で1字だけ。終わったらテストに戻る
     if ($('tPractice')) $('tPractice').onclick = function () {
@@ -898,7 +900,7 @@
     try {
       if (strokes.length) {
         cands = R.recognize(strokes, { width: 256, height: 256 }, 10);
-        judged = judgeWritten(cands, it.ch, strokes.length);
+        judged = judgeWritten(cands, it.ch, strokes);
       }
     } catch (e) {}
     var mp = it.parts ? it.parts.filter(function (p) { return p.main; })[0] : null;
@@ -985,6 +987,23 @@
     updateAnswerBtn();
     fitPad();
   }
+  // 自分の字に お手本を うすく かさねた図を、結果の中に出す（書く枠は 画面の下で 見えないことがある）
+  function setupOverlay(btn) {
+    var it = cur(), box = $('tOverlayBox'), on = false;
+    // 熟語は、書けなかった最初の字（なければ出題の字）を くらべる
+    var part = it.parts && (it.parts.filter(function (p) { return !p.ok && p.strokes; })[0] || it.parts.filter(function (p) { return p.main && p.strokes; })[0]);
+    var ch = part ? part.ch : it.ch, list = part ? part.strokes : it.parts ? [] : pad.strokes(), size = part ? part.size : pad.size();
+    if (!list.length) return;
+    var label = function () { btn.textContent = on ? K('くらべるのを とじる') : K('お[手本:てほん]と くらべる') + (part ? '（' + ch + '）' : ''); btn.setAttribute('aria-expanded', on); };
+    var lines = list.map(function (st) {
+      return '<polyline points="' + (st.length > 1 ? st : [st[0], st[0]]).map(function (q) { return Math.round(q[0]) + ',' + Math.round(q[1]); }).join(' ') + '" />';
+    }).join('');
+    box.innerHTML = '<svg viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + esc(K('お[手本:てほん]と じぶんの [字:じ]')) + '">' +
+      '<text x="' + size / 2 + '" y="' + size * 0.53 + '" font-size="' + size * 0.8 + '">' + esc(ch) + '</text>' +
+      '<g stroke-width="' + Math.max(6, size / 40) + '">' + lines + '</g></svg>';
+    btn.hidden = false; label();
+    btn.onclick = function () { on = !on; box.hidden = !on; label(); if (on) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  }
   // まちがえた字の練習：お手本をうすく出して、なぞって書く。記録（まちがい）は変えない
   var practiceOk = 0, practiceBusy = false;
   function startPractice() {
@@ -1005,7 +1024,7 @@
     if (practiceBusy) return;
     var it = cur(), padEl = $('tPad');
     var cands = R.recognize(pad.strokes(), { width: pad.size(), height: pad.size() }, 10);
-    var j = judgeWritten(cands, it.ch, pad.strokes().length), ok = j.result === 'correct';
+    var j = judgeWritten(cands, it.ch, pad.strokes()), ok = j.result === 'correct';
     padEl.classList.remove('ok', 'ng'); void padEl.offsetWidth;
     if (ok) {
       practiceOk++;
@@ -1021,7 +1040,7 @@
       }, 1400);
     } else {
       padEl.classList.add('ng');
-      $('tPmsg').textContent = j.reason === 'strokes' ? STD_STROKES[it.ch] + K('[画:かく]で [書:か]いてみよう（[今:いま]は ') + pad.strokes().length + K('[画:かく]）') : K('おしい！ お[手本:てほん]を よく [見:み]て [書:か]こう');
+      $('tPmsg').textContent = j.reason === 'strokes' ? STD_STROKES[it.ch] + K('[画:かく]で [書:か]いてみよう（[今:いま]は ') + pad.strokes().length + K('[画:かく]）') : j.reason === 'shape' ? shapeHint(j) : K('おしい！ お[手本:てほん]を よく [見:み]て [書:か]こう');
       $('tPmsg').className = 'pmsg ng';
       setTimeout(function () { padEl.classList.remove('ng'); }, 600);
     }
@@ -1030,7 +1049,12 @@
   // 書き直し：いまの線を うすく残して、枠をあける
   function keepAsGhost(p) { p.setGhost(p.strokes()); p.clear(); }
   // 画面で書いた字の判定。画数が標準とちがう字は正解にしない
-  function judgeWritten(cands, ch, strokes) { return R.judge(cands, ch, { std: STD_STROKES[ch], strokes: strokes }); }
+  function judgeWritten(cands, ch, paths) { return R.judge(cands, ch, { std: STD_STROKES[ch], strokes: paths.length, paths: paths }); }
+  // 形の対策で 書き直しになったときの 一言（どの字かは 言わない）
+  function shapeHint(j) {
+    return j.pair === 'length' ? K('[横:よこ]の [線:せん]の [長:なが]さに [気:き]をつけてね') :
+      j.pair === 'bend' ? K('[線:せん]の [曲:ま]がるところに [気:き]をつけてね') : K('[線:せん]を [書:か]きはじめる [場所:ばしょ]に [気:き]をつけてね');
+  }
   $('tUndo').onclick = function () { pad.undo(); };
   $('tClear').onclick = function () { pad.clear(); };
   $('tAnswer').onclick = function () {
@@ -1040,7 +1064,7 @@
     var it = cur();
     if (it.parts) { answerWord(it); return; }
     var cands = R.recognize(pad.strokes(), { width: pad.size(), height: pad.size() }, 10);
-    var j = judgeWritten(cands, it.ch, pad.strokes().length);
+    var j = judgeWritten(cands, it.ch, pad.strokes());
     it.tries++;
     // 画数がちがうと読み取れないことが多い（例: 五の2画目と3画目をつなげる）。
     // 1回めは画数のヒントを出して書き直し、2回めも画数がちがえば理由を伝えてまちがいにする。
@@ -1059,6 +1083,10 @@
         feedback('retry', std + K('[画:かく]で [書:か]こう（[今:いま]') + n + K('[画:かく]）'), n < std ? K('1[画:かく]ずつ [離:はな]そう') : '', false, false, [it.ch]);
         keepAsGhost(pad);
       } else giveUpStrokes(std);
+    } else if (j.reason === 'shape' && it.tries < MAX_RETRY) {
+      feedback('retry', K('もう[一度:いちど] [書:か]いてね'), shapeHint(j), false, false);
+      keepAsGhost(pad);
+      $('tHint').hidden = true;
     } else if (j.result === 'retry' && it.tries < MAX_RETRY) {
       feedback('retry', K('もう[一度:いちど] ていねいに [書:か]いてね'), K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false);
       keepAsGhost(pad);
@@ -1107,7 +1135,7 @@
     var tops = [];
     it.parts.forEach(function (q) {
       if (q.ok) return;
-      var c = R.recognize(q.strokes, { width: q.size, height: q.size }, 10), j = judgeWritten(c, q.ch, q.strokes.length);
+      var c = R.recognize(q.strokes, { width: q.size, height: q.size }, 10), j = judgeWritten(c, q.ch, q.strokes);
       q.reason = j.reason; q.res = j.result; q.seenAs = j.seenAs; q.cands = c; q.judged = j; q.ok = j.result === 'correct';
       var std = STD_STROKES[q.ch]; q.mismatch = !!std && !R.strokeOk(q.ch, std, q.strokes.length);
       if (q.main) it.top = c.slice(0, 5).map(function (x) { return x.char; }).join('');
@@ -1125,8 +1153,9 @@
       paintWord();
       var hinted = bad.filter(function (q) { return q.mismatch; });
       var hint = hinted.map(function (q) { return (it.parts.indexOf(q) + 1) + K('[字:じ][目:め]は ') + STD_STROKES[q.ch] + K('[画:かく]'); }).join('、');
+      var shaped = bad.filter(function (q) { return q.reason === 'shape'; }).map(function (q) { return (it.parts.indexOf(q) + 1) + K('[字:じ][目:め]：') + shapeHint(q.judged); }).join('、');
       var orderChars = hinted.map(function (q) { return q.ch; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
-      feedback('retry', names(bad) + K('を もう[一度:いちど] ていねいに [書:か]いてね'), hint ? hint + K('で [書:か]いてみよう') : K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false, orderChars.length ? orderChars : null);
+      feedback('retry', names(bad) + K('を もう[一度:いちど] ていねいに [書:か]いてね'), hint ? hint + K('で [書:か]いてみよう') : shaped ? shaped : K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false, orderChars.length ? orderChars : null);
       pad.setGhost(bad[0].ghost, bad[0].ghostSize); pad.clear(); showCount(0); updateAnswerBtn();
     } else if (bad.every(function (q) { return q.res === 'retry' && !(q.mismatch && q.hinted); })) {
       feedback('recog', K('[読:よ]み[取:と]れませんでした'), K('[間違:まちが]いには しません。[答:こた]えは この [言葉:ことば]です。'), true, false);
@@ -1444,7 +1473,7 @@
     var it = dCur(), step = DSTEPS[it.step], padEl = $('dPad');
     var cands = R.recognize(dpad.strokes(), { width: dpad.size(), height: dpad.size() }, 10);
     var std = STD_STROKES[it.ch], n = dpad.strokes().length;
-    var ok = judgeWritten(cands, it.ch, n).result === 'correct';
+    var j = judgeWritten(cands, it.ch, dpad.strokes()), ok = j.result === 'correct';
     padEl.classList.remove('ok', 'ng'); void padEl.offsetWidth;
     if (ok) {
       dBusy = true; dpad.setInk('--ok'); dpad.lock(true); padEl.classList.add('ok');
@@ -1463,7 +1492,7 @@
       it.misses++;
       padEl.classList.add('ng');
       setTimeout(function () { padEl.classList.remove('ng'); }, 600);
-      var msg = std && !R.strokeOk(it.ch, std, n) ? std + K('[画:かく]で [書:か]いてみよう（[今:いま]は ') + n + K('[画:かく]）') : K('おしい！ もう[一度:いちど] [書:か]いてみよう');
+      var msg = std && !R.strokeOk(it.ch, std, n) ? std + K('[画:かく]で [書:か]いてみよう（[今:いま]は ') + n + K('[画:かく]）') : j.reason === 'shape' ? shapeHint(j) : K('おしい！ もう[一度:いちど] [書:か]いてみよう');
       // 見ないで書くとき、2回うまくいかなかったら お手本を見せる（見たあとも、見ないで書けるまで続ける）
       if (step.key === 'recall' && !it.peek && it.misses >= 2) { it.peek = true; dShowStep(); msg = K('お[手本:てほん]を [見:み]て、もう[一度:いちど] [書:か]いてみよう'); }
       else keepAsGhost(dpad);
