@@ -880,6 +880,95 @@ async function main() {
     check('熟語テスト: 画面のエラーなし', !page.errors.length, page.errors.join());
     await page.context().close();
   }
+
+  console.log('待っているあいだに 移ったとき・横向きの読みの問題');
+  await Promise.all([(async () => {
+    // 準1級の手本を待つあいだに 4級で始める → 準1級が届いたあと、知らせが残らない（練習も同じ）
+    for (const v of ['grade', 'drill']) {
+      const page = await open('kanken'), list = v === 'grade' ? '#gList' : '#dList', start = v === 'grade' ? '#gStart' : '#dStart', run = v === 'grade' ? '#v-test' : '#v-drillrun';
+      await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+      let go; const gate = new Promise((r) => { go = r; });
+      await page.context().route(/kvg-refs-11\.js/, async (r) => { await gate; r.continue(); });
+      await page.goto(base + '#' + v); await page.click(list + ' .grade[data-g="11"]'); await page.click(start);
+      await page.waitForFunction(() => /手本/.test(document.querySelector('#loadstate').textContent));
+      await page.click(list + ' .grade[data-g="7"]'); await page.click(start); await page.waitForSelector(run + ':not([hidden])', { timeout: 60000 });
+      go(); await page.waitForFunction(() => window.POPKANJI_KVG_REFS_11, null, { timeout: 60000 }); await page.waitForTimeout(500);
+      const kept = await page.locator(run).isVisible();
+      await page.goto(base + '#' + v); await page.click(list + ' .grade[data-g="11"]'); await page.waitForTimeout(200);
+      const s = await page.evaluate(() => document.querySelector('#loadstate').textContent);
+      check(`${v}: ほかの級で始めたあと 手本が届いても、知らせが残らない`, kept && !s, JSON.stringify([kept, s]));
+      await page.context().close();
+    }
+  })(), (async () => {
+    // 1級の問題データを待つあいだに 準1級で 手本を待つ → テストの後「もう一度テスト」が押せる
+    const page = await open('kanken');
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    await page.goto(base + '#quiz'); await page.click('#qList .grade[data-g="11"]'); await page.click('#qStart'); await page.waitForSelector('#v-quizrun:not([hidden])', { timeout: 60000 });
+    await page.click('#qQuit');
+    const go = {}, gate = {}; for (const k of ['q', 'r']) gate[k] = new Promise((r) => { go[k] = r; });
+    await page.context().route(/q\/12\.js/, async (r) => { await gate.q; r.continue(); });
+    await page.context().route(/kvg-refs-11\.js/, async (r) => { await gate.r; r.continue(); });
+    await page.goto(base + '#grade'); await page.click('#gList .grade[data-g="12"]'); await page.click('#gStart'); await page.waitForTimeout(300);
+    await page.click('#gList .grade[data-g="11"]'); await page.click('#gStart'); await page.waitForTimeout(300);
+    go.r(); await page.waitForSelector('#v-test:not([hidden])', { timeout: 60000 }); go.q(); await page.waitForTimeout(500);
+    await page.click('#tSkip'); await page.click('#tNext'); await page.click('#tQuit'); await page.click('#tQuit').catch(() => {});
+    await page.waitForSelector('#v-result:not([hidden])');
+    check('続けて別の級を選んだあとも「もう一度テスト」が押せる', !(await page.locator('#rAgain').isDisabled()), 'disabled');
+    await page.context().close();
+  })(), (async () => {
+    // 読みの問題: 級を変えたら 知らせが消え、勝手に始まらない
+    const page = await open('kanken');
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    let go; const gate = new Promise((r) => { go = r; });
+    await page.context().route(/q\/11\.js/, async (r) => { await gate; r.continue(); });
+    await page.goto(base + '#quiz'); await page.click('#qList .grade[data-g="11"]'); await page.click('#qStart');
+    await page.waitForFunction(() => !document.querySelector('#netMsg').hidden);
+    await page.click('#qList .grade[data-g="7"]');
+    const gone = await page.locator('#netMsg').isHidden();
+    go(); await page.waitForFunction(() => (window.POPKANJI_QUESTIONS || {})[11], null, { timeout: 60000 }); await page.waitForTimeout(500);
+    check('読みの問題: 級を変えたら 知らせが消え、勝手に始まらない', gone && await page.locator('#v-quizrun').isHidden(), String(gone));
+    await page.context().close();
+  })(), (async () => {
+    // 練習を待つあいだに 次の問題へ → 勝手に練習へ移らない。1字／熟語の切りかえでも ボタンがもどる
+    const page = await open('kanken');
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    let go; const gate = new Promise((r) => { go = r; });
+    await page.context().route(/kvg-refs-11\.js/, async (r) => { await gate; r.continue(); });
+    await page.goto(base + '#grade'); await page.click('#gKind button[data-kind=single]'); await page.click('#gList .grade[data-g="11"]'); await page.click('#gStart');
+    await page.waitForFunction(() => document.querySelector('#gStart').disabled && !document.querySelector('#netMsg').hidden);
+    await page.click('#gKind button[data-kind=word]');
+    const s = await page.evaluate(() => [document.querySelector('#gStart').disabled, document.querySelector('#netMsg').hidden]);
+    check('1字／熟語を切りかえたら 知らせが消え、始めるボタンが押せる', s.join() === 'false,true', s.join());
+    go(); await page.context().close();
+  })(), (async () => {
+    const page = await open('kanken');
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    let go, n = 0; const gate = new Promise((r) => { go = r; });
+    // 4級の熟語で、となりの字の級の問題データが まだ無いものを探す
+    await page.goto(base + '#grade'); await page.click('#gKind button[data-kind=word]'); await page.click('#gList .grade[data-g="7"]'); await page.click('#gStart'); await ready(page, '#tPad', '#v-test:not([hidden])');
+    await page.context().route(/q\/\d+\.js/, async (r) => { n++; await gate; r.continue(); });
+    let hit = false;
+    for (let i = 0; i < 9 && !hit; i++) {
+      await page.click('#tSkip');
+      if (await page.locator('#tPractice').count()) { await page.click('#tPractice'); await page.waitForTimeout(150); hit = n > 0; }
+      if (!hit && await page.locator('#v-drillrun').isVisible()) { await page.click('#dQuit'); await page.waitForSelector('#v-test:not([hidden])'); }
+      if (!await page.locator('#tNext').isVisible()) break;
+      await page.click('#tNext');
+    }
+    const num = await page.locator('#tNum').innerText(); go(); await page.waitForTimeout(1500);
+    check('練習を待つあいだに 次の問題へ進んだら、勝手に練習へ移らない', hit && await page.locator('#v-test').isVisible() && await page.locator('#tNum').innerText() === num, JSON.stringify([hit, n, num]));
+    await page.context().close();
+  })(), (async () => {
+    for (const [w, h] of [[844, 390], [667, 375], [568, 320]]) {
+      const page = await open('sho'); await page.setViewportSize({ width: w, height: h });
+      await page.goto(base + '#quiz'); await page.click('#qStart'); await page.waitForSelector('#v-quizrun:not([hidden])', { timeout: 60000 });
+      const bottom = (sel) => page.evaluate((q) => Math.round(Math.max(...[...document.querySelectorAll(q)].map((x) => x.getBoundingClientRect().bottom)) - innerHeight), sel);
+      const a = await bottom('#qChoices .choice'); let b = null;
+      for (let i = 0; i < 9 && b === null; i++) { await page.click('#qChoices .choice >> nth=0'); if (await page.locator('.choice.bad').count()) b = await bottom('#qNext'); else await page.waitForTimeout(1100); }
+      check(`横向き ${w}x${h} の読みの問題: 選択肢と「つぎへ」が 画面に収まる`, a <= 0 && b !== null && b <= 0, a + ',' + b);
+      await page.context().close();
+    }
+  })()]);
 }
 
 main()

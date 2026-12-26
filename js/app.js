@@ -344,8 +344,10 @@
   }
   // wait（Promise）が終わってから then を動かす。そのあいだ ボタン（btns）を おせなくする。失敗したら知らせて ボタンを もどす
   var dataBack = null, waitNo = 0;
-  function pickKey() { return [mode, pickGrade, pickKind, dPickGrade].join('/'); }
-  function waitData(wait, then, btns) {
+  // いまの画面で選んでいるもの（テスト中は 何問目かも）。待っているあいだに変わったら、届いても 動かさない
+  function pickKey() { return [mode, pickGrade, pickKind, dPickGrade, qPickGrade, session ? session.id + ':' + session.idx : ''].join('/'); }
+  // refs: 手本を待つとき（問題データとは 知らせの文がちがう。時間切れは loadRefs にある）
+  function waitData(wait, then, btns, refs) {
     if (dataBack) dataBack();   // 前の読みこみを待っているあいだに ほかを選んだときは、新しいほうだけを待つ
     var no = ++waitNo;
     btns = (btns || []).map($).filter(Boolean);
@@ -353,13 +355,18 @@
     btns.forEach(function (b) { b.disabled = true; });
     var from = location.hash, pick = pickKey(), here = function () { return location.hash === from && pick === pickKey(); };
     netMsg('');   // 前の「読み込めませんでした」は けす
-    var showT = setTimeout(function () { if (here()) netMsg(K('[問題:もんだい]を [読:よ]み[込:こ]み[中:ちゅう]…'), false, here); }, 150);
-    function back() { dataBack = null; clearTimeout(showT); btns.forEach(function (b, i) { b.disabled = was[i]; }); }
+    var showT = 0;
+    if (refs) {
+      startHere = here; setLoad('start', refs);
+      netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'), false, here);
+    } else showT = setTimeout(function () { if (here()) netMsg(K('[問題:もんだい]を [読:よ]み[込:こ]み[中:ちゅう]…'), false, here); }, 150);
+    // 終わったときも、ほかを待つことにしたときも、かならず ここで ボタンと知らせを もどす
+    function back() { dataBack = null; clearTimeout(showT); if (refs) setLoad('start', ''); btns.forEach(function (b, i) { b.disabled = was[i]; }); }
     // つながったまま 返事が来ないときも、ずっと待たせない（45秒で あきらめる。あとで届けば 次は すぐ使える）
     var limit = new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, 45000); });
     dataBack = back;
-    Promise.race([wait, limit]).then(function () { if (no !== waitNo) return; back(); netMsg(''); if (here()) then(); },
-      function () { if (no !== waitNo) return; back(); netMsg(''); if (here()) netMsg(netFailText(), true, here); });
+    (refs ? wait : Promise.race([wait, limit])).then(function () { if (no !== waitNo) return; back(); netMsg(''); if (here()) then(); },
+      function () { if (no !== waitNo) return; back(); netMsg(''); if (here()) netMsg(refs ? K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね') : netFailText(), true, here); });
   }
   function setMode(m) {
     if (m === mode || session) return;
@@ -692,6 +699,7 @@
       pickKind = b.dataset.kind;
       try { localStorage.setItem('kt-kind', pickKind); } catch (e) {}
       Array.prototype.forEach.call($('gKind').querySelectorAll('button'), function (x) { x.setAttribute('aria-pressed', x === b); });
+      $('gStart').disabled = !hasGrade(pickGrade); paintLoad();
     };
   });
   Array.prototype.forEach.call($('gCount').querySelectorAll('button'), function (b) {
@@ -809,16 +817,7 @@
     var need = chars.slice();
     items.forEach(function (it) { (it.parts || []).forEach(function (p) { need.push(p.ch); }); });
     var wait = ensureRefs(need);
-    if (wait) {
-      $('gStart').disabled = true;
-      var no = ++waitNo, from = location.hash, pick = appMode() + '/' + pickGrade + '/' + pickKind;
-      var here = startHere = function () { return location.hash === from && pick === appMode() + '/' + pickGrade + '/' + pickKind; };
-      setLoad('start', '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…（[初:はじ]めてのときは [少:すこ]し [時間:じかん]が かかります）');
-      netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'), false, here);
-      wait.then(function () { if (no !== waitNo) return; setLoad('start', ''); netMsg(''); $('gStart').disabled = false; if (here()) startTest(mode, grade, chars); },
-        function () { if (no !== waitNo) return; setLoad('start', ''); netMsg(''); if (here()) netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true, here); $('gStart').disabled = false; });
-      return;
-    }
+    if (wait) { waitData(wait, function () { startTest(mode, grade, chars); }, ['gStart', 'hReviewBtn', 'wTest', 'rAgain'], '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…（[初:はじ]めてのときは [少:すこ]し [時間:じかん]が かかります）'); return; }
     quitArmed = false; $('tQuit').textContent = K('やめる');   // 前のテストの「本当に やめる？」を持ちこさない
     session = { id: 's' + Date.now(), at: Date.now(), mode: mode, grade: grade, idx: 0, kind: kind, items: items };
     if (!pad) pad = new window.PopKanjiPad($('tPad'), { onChange: function (n) {
@@ -875,11 +874,12 @@
     pad.setGhost(null); pad.lock(false); pad.clear();
     showCount(0);
     updateAnswerBtn();
+    paintLoad();
     window.scrollTo(0, 0);
     fitPad();
   }
   // スマホ縦向き：問題・書く枠・ボタンが1画面に収まるように、枠の大きさを決める
-  var narrowMq = window.matchMedia('(orientation: portrait), (max-width: 820px) and (min-height: 561px)');
+  var narrowMq = window.matchMedia('(orientation: portrait), (min-height: 561px)');
   // 書いているあいだ（1回め・書き直し・練習）は、いつも同じ大きさ（はじめに書くときの画面で決めた大きさ）にする。
   // 書き直しの知らせ（#tFb）が出ても枠は小さくしない。小さくするのは 答えが決まって 結果を見せるときだけ
   function fitPad() {
@@ -1381,16 +1381,7 @@
     var qwait = needChars(chars);
     if (qwait) { waitData(qwait, function () { startDrill(chars, opt); }, ['dStart', 'tPractice', 'qdDrill']); return; }
     var wait = ensureRefs(chars);
-    if (wait) {
-      $('dStart').disabled = true;
-      var no = ++waitNo, from = location.hash, pick = appMode() + '/' + dPickGrade;
-      var here = startHere = function () { return location.hash === from && pick === appMode() + '/' + dPickGrade; };
-      setLoad('start', '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…');
-      netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'), false, here);
-      wait.then(function () { if (no !== waitNo) return; setLoad('start', ''); netMsg(''); $('dStart').disabled = false; if (here()) startDrill(chars, opt); },
-        function () { if (no !== waitNo) return; setLoad('start', ''); netMsg(''); if (here()) netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true, here); $('dStart').disabled = false; });
-      return;
-    }
+    if (wait) { waitData(wait, function () { startDrill(chars, opt); }, ['dStart', 'tPractice', 'qdDrill'], '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'); return; }
     useCandidates(chars);
     drill = { items: chars.map(function (ch) { return { ch: ch, done: false, misses: 0, step: 0, count: 0, peek: false }; }), idx: 0, back: opt && opt.back, word: opt && opt.word };
     $('dQuit').textContent = drill.back ? K('テストに [戻:もど]る') : K('やめる');
@@ -1667,6 +1658,7 @@
     Array.prototype.forEach.call($('qList').querySelectorAll('.grade'), function (b) { b.onclick = function () { qPickGrade = +b.dataset.g; renderQuizPick(); }; });
     Array.prototype.forEach.call($('qCount').querySelectorAll('button'), function (x) { x.setAttribute('aria-pressed', +x.dataset.n === qPickN); });
     $('qStart').disabled = !hasGrade(qPickGrade);
+    paintLoad();
   }
   Array.prototype.forEach.call($('qCount').querySelectorAll('button'), function (b) {
     b.onclick = function () { qPickN = +b.dataset.n; renderQuizPick(); };
