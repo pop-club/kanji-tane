@@ -90,10 +90,16 @@
       return { app: 'kanji-tane', version: 1, exportedAt: new Date().toISOString(),
         kanji: Object.keys(kanji).map(function (k) { return kanji[k]; }), sessions: sessions };
     },
-    // 今の記録を消す前に、保存できない形のデータを 断る
+    // 今の記録を消す前に、中身の形まで確かめて、使えないデータを 断る（1つも 字の記録がないのに 中身があるファイルも 断る）
     canImport: function (data) {
-      var ok = function (list, key) { return Array.isArray(list) && list.every(function (x) { return !x || !x[key] || typeof x[key] === 'string' || (key === 'id' && isFinite(x[key]) && typeof x[key] === 'number'); }); };
-      return !!data && (data.app === 'kanji-tane' || data.app === 'Pop-Kanji') && ok(data.kanji, 'char') && ok(data.sessions || [], 'id');
+      var obj = function (x) { return !!x && typeof x === 'object' && !Array.isArray(x); };
+      var list = function (v, each) { return v === undefined || v === null || (Array.isArray(v) && v.every(each)); };
+      if (!obj(data) || (data.app !== 'kanji-tane' && data.app !== 'Pop-Kanji') || !Array.isArray(data.kanji)) return false;
+      return list(data.kanji, function (k) {
+        return !k || (obj(k) && (!k.char || typeof k.char === 'string') && list(k.history, obj));
+      }) && (!data.kanji.length || data.kanji.some(function (k) { return k && k.char; })) && list(data.sessions, function (s) {
+        return !s || (obj(s) && (!s.id || typeof s.id === 'string' || (typeof s.id === 'number' && isFinite(s.id))) && list(s.items, function (x) { return !x || obj(x); }));
+      });
     },
     importData: function (data) {
       if (!Store.canImport(data)) return Promise.reject(new Error('かんじのたね のデータではありません'));
