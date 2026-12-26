@@ -193,14 +193,14 @@
   }
   $('loadstate').textContent = K('[読:よ]み[取:と]りの [準備中:じゅんびちゅう]…');
   loadScript('vendor/kanjicanvas/ref-patterns.js').then(function () {
-    R.setCandidateSet(window.JOYO_KANJI);
+    applyCandidates();   // 待っているあいだに 準1級・1級のテストを始めていたら、その級の字も入れる
     return loadScript('vendor/kanjivg-refs/kvg-refs.js').then(function () {
       // よくある書き方の手本（五の2画目が長い形など）。読めなくても動作は変わらない
       return loadScript('vendor/kanjivg-refs/kvg-refs-variants.js').catch(function () {});
     }).then(function () {
       // 元の手本の画数がちがう字は、KanjiVG の手本があれば元の手本を使わない（中学の字は、漢検モードで手本を読んでから効く）
       R.setReplaced('衛臨熟数歌社馬鳥鳴島進駅健散験慣敬' + '幾御驚駆騒傍離肝貫敢騎鶏駐篤乏薦駄騰駒緻鶴罵箸璃');
-      R.setKvgRefs(window.POPKANJI_KVG_REFS);
+      applyRefs();
     }, function () {});
   }).then(function () {
     return mode === 'kanken' ? loadMidRefs().catch(function () {}) : null;   // 失敗しても テストの前に もう一度読む
@@ -215,10 +215,14 @@
   function loadRefs(src) {
     return Promise.race([loadScript(src), new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, 60000); })]);
   }
+  // 手本は どの順に届くか わからないので、いつも 届いているものを ぜんぶ使う（後から届いたもので 上書きしない）
+  function applyRefs() {
+    R.setKvgRefs(['', '_MID', '_11', '_12'].reduce(function (all, k) { return all.concat(window['POPKANJI_KVG_REFS' + k] || []); }, []));
+  }
   var midLoading = null;
   function loadMidRefs() {
     if (!midLoading) midLoading = loadRefs('vendor/kanjivg-refs/kvg-refs-mid.js').then(function () {
-      R.setKvgRefs((window.POPKANJI_KVG_REFS || []).concat(window.POPKANJI_KVG_REFS_MID || []));
+      applyRefs();
     }).catch(function (e) { midLoading = null; throw e; });
     return midLoading;
   }
@@ -231,18 +235,17 @@
     var lv = {};
     chars.forEach(function (ch) { if (GRADE_OF[ch] >= 11) lv[GRADE_OF[ch]] = true; });
     var key = Object.keys(lv).sort().join();
-    if (key === candKey) return;
-    candKey = key;
-    R.setCandidateSet((window.JOYO_KANJI || '') + Object.keys(lv).map(function (k) { return GL[k] || ''; }).join(''));
+    if (key !== candKey) { candKey = key; applyCandidates(); }
+  }
+  function applyCandidates() {
+    R.setCandidateSet((window.JOYO_KANJI || '') + (candKey ? candKey.split(',') : []).map(function (k) { return GL[k] || ''; }).join(''));
   }
   function itemChars(it) { return [it.ch].concat((it.parts || []).map(function (p) { return p.ch; })); }
   function loadExtRefs(lv) {
     if (!extLoading[lv]) extLoading[lv] = loadMidRefs().then(function () { return loadRefs('vendor/kanjivg-refs/kvg-refs-' + lv + '.js'); }).then(function () {
       var add = window['POPKANJI_KVG_REFS_' + lv] || [];
       add.forEach(function (p) { if (!STD_STROKES[p[0]]) STD_STROKES[p[0]] = p[1]; });   // 常用外の字の画数は KanjiVG の画数
-      var all = (window.POPKANJI_KVG_REFS || []).concat(window.POPKANJI_KVG_REFS_MID || []);
-      [11, 12].forEach(function (k) { all = all.concat(window['POPKANJI_KVG_REFS_' + k] || []); });
-      R.setKvgRefs(all);
+      applyRefs();
     }).catch(function (e) { delete extLoading[lv]; throw e; });
     return extLoading[lv];
   }
@@ -514,6 +517,7 @@
     document.body.classList.remove('dlg-open');
     var o = plantOpener; plantOpener = null;
     if (o && o.focus && document.body.contains(o)) o.focus();
+    else if (o && o.getAttribute && o.getAttribute('data-pg')) focusLevel(o.getAttribute('data-pg'));   // 開いているあいだに 描きなおされたとき
   }
   $('pdClose').onclick = closePlant;
   $('plantDlg').addEventListener('click', function (e) { if (e.target === this) closePlant(); });
@@ -531,6 +535,10 @@
   ['hGrow', 'hLevels'].forEach(function (id) { $(id).addEventListener('click', plantTap); $(id).addEventListener('keydown', plantTap); });
 
   // ---------- ホーム ----------
+  function focusLevel(g) {
+    var el = $('hLevels').querySelector('[data-pg="' + g + '"]');
+    if (el) el.focus({ preventScroll: true });
+  }
   function renderHome() {
     homeDay = new Date().toDateString();
     var rv = reviewList();
@@ -556,7 +564,10 @@
         (tested ? '<small class="ld">' + K('[覚:おぼ]えた ') + c.mastered + '　' + K('[覚:おぼ]えかけ ') + c.candidate + '　' + K('[苦手:にがて] ') + c.weak + '</small>' : '') + '</div>';
       if (!big || (big.st < 6 && st <= big.st && done > big.done) || (big.st === 6 && st < 6)) big = { g: g, st: st, done: done, total: t, mastered: c.mastered };
     });
+    // 描きなおしても、キーボードで選んでいた行を 選んだままにする
+    var at = $('hLevels').contains(document.activeElement) && document.activeElement.getAttribute('data-pg');
     $('hLevels').innerHTML = html;
+    if (at) focusLevel(at);
     if (big) {
       var left = plantNext(big.done, big.total, big.mastered);
       var got = levels().filter(function (g) {
@@ -1672,7 +1683,10 @@
     var peeked = items.filter(function (x) { return x.result === 'recog' && x.peeked; }).length;
     $('rScore').textContent = ok;
     $('rOf').textContent = '/ ' + items.length + K(' [問:もん] [正解:せいかい]') + (lastResult.partial ? K('（[途中:とちゅう]で やめた ところまで）') : '');
-    $('rNote').textContent = (wrong.length ? K('[間違:まちが]えた ') + wrong.length + K('字は [苦手:にがて]リストに [入:はい]りました。') : K('[間違:まちが]いは ありませんでした。')) +
+    // 熟語で、出題の字は まちがえていない問題（となりの字だけ ちがったなど）は、にがてリストに 入れていない
+    var other = wrong.filter(function (x) { return x.parts && x.rec !== 'wrong'; }).length, listed = wrong.length - other;
+    $('rNote').textContent = (listed ? K('[間違:まちが]えた ') + listed + K('字は [苦手:にがて]リストに [入:はい]りました。') : wrong.length ? '' : K('[間違:まちが]いは ありませんでした。')) +
+      (other ? (listed ? ' ' : '') + K('ほかの [字:じ]が [違:ちが]った ') + other + K('[問:もん]は、[苦手:にがて]リストに [入:い]れていません。') : '') +
       (recog ? K(' [読:よ]み[取:と]れなかった ') + recog + K('字は [間違:まちが]いに していません。') : '') +
       (peeked ? K(' [書:か]き[順:じゅん]を [見:み]た ') + peeked + K('字は [記録:きろく]に [入:い]れていません。') : '') +
       (again.length ? K(' もう[一度:いちど]：') + again.filter(function (x) { return x.result === 'correct'; }).length + ' / ' + again.length + K('字 [書:か]けました。') : '');
@@ -1976,7 +1990,7 @@
       var blob = new Blob([JSON.stringify(Store.exportData())], { type: 'application/json' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'kanji-tane-' + new Date().toISOString().slice(0, 10) + '.json';
+      a.download = 'kanji-tane-' + today() + '.json';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
       try { localStorage.setItem('kt-last-export', String(Date.now())); } catch (e) {}
@@ -1984,6 +1998,11 @@
       $('dataMsg').textContent = '書き出しました。';
     } catch (e) { $('dataMsg').textContent = '書き出せませんでした。'; }
   };
+  // 端末の日付（toISOString は世界標準時なので、日本の朝9時より前は 1日前になる）
+  function today() {
+    var d = new Date(), two = function (n) { return ('0' + n).slice(-2); };
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  }
   $('dImport').onchange = function () {
     var f = this.files && this.files[0]; if (!f) return;
     var rd = new FileReader();

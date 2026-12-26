@@ -8,11 +8,11 @@
  *  - ほかのサイトへの通信（判定ミスの報告 script.google.com など）には さわらない（いつも通信する）
  */
 'use strict';
-var VERSION = '2026.12.26-1406';
+var VERSION = '2026.12.26-1522';
 var SHELL = 'kt-shell-' + VERSION, RUN = 'kt-run-' + VERSION;
 var V = '?v=' + VERSION;
 // index.html の <script src> （build.sh が index.html から取り出す。?v= 付き）
-var PAGE_JS = ["vendor/kanjicanvas/kanji-canvas.js?v=2026.12.26-1406","js/joyo.js?v=2026.12.26-1406","js/recognizer.js?v=2026.12.26-1406","js/store.js?v=2026.12.26-1406","js/pad.js?v=2026.12.26-1406","js/stroke-counts.js?v=2026.12.26-1406","js/grades.js?v=2026.12.26-1406","js/app.js?v=2026.12.26-1406"];
+var PAGE_JS = ["vendor/kanjicanvas/kanji-canvas.js?v=2026.12.26-1522","js/joyo.js?v=2026.12.26-1522","js/recognizer.js?v=2026.12.26-1522","js/store.js?v=2026.12.26-1522","js/pad.js?v=2026.12.26-1522","js/stroke-counts.js?v=2026.12.26-1522","js/grades.js?v=2026.12.26-1522","js/app.js?v=2026.12.26-1522"];
 // あとから読むもの（app.js の loadScript と同じ URL）
 var LATER_JS = ['vendor/kanjicanvas/ref-patterns.js', 'vendor/kanjivg-refs/kvg-refs.js', 'vendor/kanjivg-refs/kvg-refs-variants.js',
   'q/1.js', 'q/2.js', 'q/3.js', 'q/4.js', 'q/5.js', 'q/6.js'].map(function (u) { return u + V; });
