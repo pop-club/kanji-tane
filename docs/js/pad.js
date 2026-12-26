@@ -25,6 +25,7 @@
         var k = r.width / size;
         var scale = function (st) { return st.map(function (p) { return [p[0] * k, p[1] * k]; }); };
         strokes = strokes.map(scale); ghost = ghost.map(scale);
+        if (cur) cur = scale(cur);   // 書いている途中の線も
       }
       size = r.width;
       cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
