@@ -125,6 +125,26 @@ async function main() {
     await page.context().close();
   }
 
+  console.log('五と王（似た字）');
+  {
+    const line = (...p) => p.slice(1).flatMap((q, i) => Array.from({ length: 9 }, (_, t) => [p[i][0] + (q[0] - p[i][0]) * t / 8, p[i][1] + (q[1] - p[i][1]) * t / 8]));
+    // 正しい五だけれど、読み取りの1位が 王 になる形
+    const go = [line([25, 22], [81, 21]), line([54, 22], [46, 90]), line([30, 54], [74, 53], [78, 57], [74, 90]), line([15, 90], [94, 90])];
+    const ou = [line([25, 22], [82, 21]), line([29, 53], [79, 52]), line([54, 22], [54, 90]), line([15, 90], [94, 90])];
+    const hane = [ou[0], ou[1], line([54, 22], [54, 90], [38, 80]), ou[3]];
+    for (const [name, ch, st, want] of [['五の問題に 王と読まれやすい五', '五', go, true], ['五の問題に 王', '五', ou, false], ['五の問題に はねの大きい王', '五', hane, false],
+      ['王の問題に 王', '王', ou, true], ['王の問題に はねの大きい王', '王', hane, true], ['王の問題に 五', '王', go, false]]) {
+      const page = await startChar(ch, 0, 'sho');
+      const fb = await answer(page, st);
+      if (st === go && ch === '五') {
+        const top = await page.evaluate((s) => window.PopKanjiRecognizer.recognize(s, { width: 109, height: 109 }, 3)[0].char, go);
+        check('前提: この五は 読み取りの1位が 王', top === '王', top);
+      }
+      check(name + (want ? ' → 正解' : ' → 正解にしない'), /せいかい！|正解！/.test(fb) === want && !page.errors.length, fb.slice(0, 60) + page.errors.join());
+      await page.context().close();
+    }
+  }
+
   console.log('許容5字（標準より1画少ない形も正解）');
   for (const [ch, std] of [['遜', 14], ['遡', 14], ['謎', 17], ['餌', 15], ['餅', 15]]) {
     for (const [name, count] of [['許容字形', std - 1], ['標準字形', std]]) {

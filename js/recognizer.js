@@ -117,6 +117,7 @@
    * 出題漢字との照合。認識失敗と書き間違いを区別する。
    *  - "correct": 1位が出題漢字（opts.std と opts.strokes を渡したときは、画数も strokeOk であること）
    *               1位でも画数がちがえば "retry"（reason: 'strokes'）
+   *               五と王だけは、2位でも僅差で形が合えば "correct"（rescued: true。下の shapeRescue）
    *  - "retry":   出題漢字が上位にあり、1位との距離比が ratio 以下（正解候補）。
    *               書き直しを促す。不正解として記録しない。
    *  - "wrong":   はっきり別の字と認識された（seenAs に1位の字）
@@ -139,6 +140,20 @@
     var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
     return { x0: x0, x1: x1, y0: y0, y1: y1, w: x1 - x0, h: y1 - y0 };
   }
+  // たて線の 終わりの はねを とる。まっすぐな たて線のあとの 短い線（全体の3割まで）だけを はねと みなす。
+  // 五の3画目（横に進んでから 下へ折れる）は、折れる前が 横なので とらない
+  function trimHook(st) {
+    var p = st[0], q = st[st.length - 1], far = 0, at = -1, total = 0, tail = 0, i;
+    for (i = 1; i < st.length; i++) {
+      total += Math.hypot(st[i][0] - st[i - 1][0], st[i][1] - st[i - 1][1]);
+      var d = Math.abs((q[0] - p[0]) * (p[1] - st[i][1]) - (p[0] - st[i][0]) * (q[1] - p[1]));
+      if (d > far) { far = d; at = i; }
+    }
+    if (at < 1) return st;
+    for (i = at + 1; i < st.length; i++) tail += Math.hypot(st[i][0] - st[i - 1][0], st[i][1] - st[i - 1][1]);
+    var body = st.slice(0, at + 1), b = box(body);
+    return tail <= 0.3 * total && b.h > 2 * b.w ? body : st;
+  }
   var SHAPE = {
     // 長さ比：上の横線 ÷ 下の横線（横線が ちょうど2本のときだけ 分かる）
     length: function (list) {
@@ -149,7 +164,7 @@
     // はね・反りが 大きいだけの 横線や たて線は、数えない
     bend: function (list) {
       var all = box([].concat.apply([], list));
-      return Math.max.apply(null, list.map(function (st) {
+      return Math.max.apply(null, list.map(trimHook).map(function (st) {
         var b = box(st);
         if (b.w < 0.25 * all.w || b.h < 0.32 * all.h) return 0;
         var p = st[0], q = st[st.length - 1], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
@@ -168,16 +183,26 @@
   var PAIRS = {
     '土': { type: 'length', ok: function (v) { return v < 1; } },
     '士': { type: 'length', ok: function (v) { return v > 1; } },
-    '五': { type: 'bend', ok: function (v) { return v > 0.12; } },
-    '王': { type: 'bend', ok: function (v) { return v < 0.2; } },
+    // sure と rival：1位が rival でも、形が はっきり 出題の字なら 助ける（rescue）。sure は ok より きびしい
+    '五': { type: 'bend', ok: function (v) { return v > 0.12; }, rival: '王', sure: function (v) { return v >= 0.2; } },
+    '王': { type: 'bend', ok: function (v) { return v < 0.2; }, rival: '五', sure: function (v) { return v <= 0.12; } },
     '己': { type: 'start', ok: function (v) { return v > 0.25; } }
   };
+  function shapeValue(p, paths) {
+    if (!p || !paths || !paths.length || paths.some(function (s) { return !s.length; })) return null;
+    return SHAPE[p.type](paths);
+  }
   // true = 形は 出題の字として 通る（表にない字・調べられないときも true）
   function shapeOk(ch, paths) {
-    var p = PAIRS.hasOwnProperty(ch) && PAIRS[ch];
-    if (!p || !paths || !paths.length || paths.some(function (s) { return !s.length; })) return true;
-    var v = SHAPE[p.type](paths);
+    var p = PAIRS.hasOwnProperty(ch) && PAIRS[ch], v = shapeValue(p, paths);
     return v === null || p.ok(v);
+  }
+  // true = 似た字（seenAs）に 読まれたけれど、形は はっきり 出題の字（調べられないときは false）
+  function shapeRescue(ch, seenAs, paths) {
+    var p = PAIRS.hasOwnProperty(ch) && PAIRS[ch];
+    if (!p || !p.sure || p.rival !== seenAs) return false;
+    var v = shapeValue(p, paths);
+    return v !== null && p.sure(v);
   }
 
   function judge(candidates, answer, opts) {
@@ -192,6 +217,10 @@
       return { result: 'correct', rank: 0 };
     }
     var r = rank > 0 ? candidates[rank].score / candidates[0].score : Infinity;
+    // 五と王：2位が出題の字で、画数も形も 出題の字なら、僅差は 正解、差が大きければ 書き直し（まちがいには しない）
+    if (rank === 1 && (!opts.std || strokeOk(answer, opts.std, opts.strokes)) && shapeRescue(answer, candidates[0].char, opts.paths)) {
+      return { result: r <= ratio ? 'correct' : 'retry', rank: rank, ratio: r, seenAs: candidates[0].char, rescued: true };
+    }
     if (r <= ratio) return { result: 'retry', rank: rank, ratio: r, seenAs: candidates[0].char };
     return { result: 'wrong', rank: rank, ratio: r, seenAs: candidates[0].char };
   }

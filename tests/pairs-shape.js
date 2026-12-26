@@ -24,5 +24,23 @@ for (const [name, ch, paths, want] of [
 const c = [{ char: '土', score: 10 }, { char: '士', score: 12 }];
 const j = R.judge(c, '土', { std: 3, strokes: 3, paths: shi });
 if (j.result !== 'retry' || j.reason !== 'shape') { failed++; console.log('  FAIL judge は書き直しにする'); }
+// はねの大きい王・五を 2位から助ける・助けない
+const hane = [ou[0], ou[1], poly([128, 40], [128, 215], [85, 190]), ou[3]];
+const mid = [{ char: '王', score: 40 }, { char: '五', score: 45 }], farC = [{ char: '王', score: 20 }, { char: '五', score: 45 }];
+const swap = (l) => l.map((c) => ({ char: c.char === '王' ? '五' : '王', score: c.score }));
+const run = (cands, ch, paths, n) => R.judge(cands, ch, { std: 4, strokes: n || 4, paths }).result;
+for (const [name, got, want] of [
+  ['はねの大きい王は 王の形', R.shapeOk('王', hane), true], ['はねの大きい王は 五の形でない', R.shapeOk('五', hane), false],
+  ['五を書いて 王と僅差 → 正解', run(mid, '五', go), 'correct'], ['五を書いて 王と差が大きい → 書き直し', run(farC, '五', go), 'retry'],
+  ['五の問題に 王（僅差）→ 書き直し', run(mid, '五', ou), 'retry'], ['五の問題に 王（差が大きい）→ まちがい', run(farC, '五', ou), 'wrong'],
+  ['五の問題に はねの大きい王（差が大きい）→ まちがい', run(farC, '五', hane), 'wrong'],
+  ['王を書いて 五と僅差 → 正解', run(swap(mid), '王', ou), 'correct'], ['王の問題に 五（差が大きい）→ まちがい', run(swap(farC), '王', go), 'wrong'],
+  ['画数がちがえば 助けない', run(mid, '五', go, 5), 'retry'], ['筆跡がなければ 助けない', run(mid, '五', undefined), 'retry'],
+  ['ほかの字に読まれたら 助けない', run([{ char: '正', score: 40 }, { char: '五', score: 45 }], '五', go), 'retry'],
+]) {
+  const ok = got === want;
+  if (!ok) failed++;
+  console.log((ok ? '  ok   ' : '  FAIL ') + name + (ok ? '' : ' → ' + got));
+}
 console.log(failed ? failed + ' 件失敗' : '全部合格');
 process.exitCode = failed ? 1 : 0;
