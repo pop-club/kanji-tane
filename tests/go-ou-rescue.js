@@ -8,6 +8,9 @@ const poly = (...p) => p.slice(1).flatMap((q, i) => line(p[i], q));
 const ou = [line([50, 40], [200, 40]), line([60, 120], [190, 120]), line([128, 40], [128, 215]), line([30, 215], [230, 215])];
 const go = [line([50, 40], [200, 40]), line([120, 40], [90, 215]), poly([60, 120], [180, 120], [175, 215]), line([30, 215], [230, 215])];
 const hane = [ou[0], ou[1], poly([128, 40], [128, 215], [85, 190]), ou[3]];   // はねの大きい王
+const tago = [line([40, 40], [210, 40]), poly([110, 45], [70, 140], [160, 140]), poly([90, 95], [170, 95], [140, 215]), line([25, 215], [235, 215])];   // 互
+const ushi = [poly([60, 40], [200, 40], [190, 215]), line([110, 45], [100, 215]), line([50, 120], [220, 120]), line([25, 215], [235, 215])];   // 丑
+const goShort = [go[0], go[1], poly([60, 120], [170, 118], [160, 160]), go[3]];   // 3画目の たてが短い五
 const near = (a, b) => [{ char: a, score: 40 }, { char: b, score: 45 }], far = (a, b) => [{ char: a, score: 20 }, { char: b, score: 45 }];
 const run = (cands, ch, paths, n) => R.judge(cands, ch, { std: 4, strokes: n || 4, paths }).result;
 let failed = 0;
@@ -21,6 +24,9 @@ for (const [name, got, want] of [
   ['五の問題に はねの大きい王（僅差）→ 書き直し', run(near('王', '五'), '五', hane), 'retry'],
   ['五の問題に はねの大きい王（差が大きい）→ まちがい', run(far('王', '五'), '五', hane), 'wrong'],
   ['王の問題に 五（差が大きい）→ まちがい', run(far('五', '王'), '王', go), 'wrong'],
+  ['五の問題に 互（僅差）→ 書き直し', run(near('王', '五'), '五', tago), 'retry'],
+  ['五の問題に 丑（僅差）→ 書き直し', run(near('王', '五'), '五', ushi), 'retry'],
+  ['王の問題に 3画目の短い五（僅差）→ 書き直し', run(near('五', '王'), '王', goShort), 'retry'],
   ['1位なら 形を見ないで 正解のまま', run(near('五', '王'), '五', ou), 'correct'],
   ['画数がちがえば 助けない', run(near('王', '五'), '五', go, 5), 'retry'],
   ['筆跡がなければ 助けない', run(near('王', '五'), '五', undefined), 'retry'],
