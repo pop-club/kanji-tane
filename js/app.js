@@ -532,6 +532,7 @@
 
   // ---------- ホーム ----------
   function renderHome() {
+    homeDay = new Date().toDateString();
     var rv = reviewList();
     var weakChars = Object.keys(Store.all()).filter(function (ch) { return inMode(ch) && Store.get(ch).status === 'weak'; }), weak = weakChars.length;
     var later = weakChars.some(function (ch) { return doneToday(Store.get(ch)); });   // 今日の分は おわった にがての字が あるか
@@ -577,6 +578,15 @@
     }
     $('hLevelsTitle').textContent = mode === 'kanken' ? K('[級:きゅう]ごとの [覚:おぼ]え[具合:ぐあい]') : K('[学年:がくねん]ごとの [覚:おぼ]え[具合:ぐあい]');
   }
+  // ホームを開いたまま 日がかわったら 描きなおす（「つづきは あした！」のまま 押せなくならないように）
+  var homeDay = '';
+  function checkDay() {
+    if (!homeDay || document.hidden || $('v-home').hidden || homeDay === new Date().toDateString()) return;
+    renderHome();
+  }
+  document.addEventListener('visibilitychange', checkDay);
+  window.addEventListener('pageshow', checkDay);
+  setInterval(checkDay, 30000);
   $('hReviewBtn').onclick = function () { var l = reviewList(); if (l.length) startTest('review', 0, l.slice(0, 10)); };
 
   // ---------- 学年えらび ----------
@@ -1667,9 +1677,10 @@
       (peeked ? K(' [書:か]き[順:じゅん]を [見:み]た ') + peeked + K('字は [記録:きろく]に [入:い]れていません。') : '') +
       (again.length ? K(' もう[一度:いちど]：') + again.filter(function (x) { return x.result === 'correct'; }).length + ' / ' + again.length + K('字 [書:か]けました。') : '');
     // にがての字は、その日に 正解しても にがてのまま。つづきが あしたに あることを 伝える
-    if (items.some(function (x) { var r = x.result === 'correct' && Store.get(x.ch); return r && doneToday(r); })) {
-      $('rNote').textContent += ' ' + K('[正解:せいかい]した [苦手:にがて]の [漢字:かんじ]は、つづきは あした。あしたも [書:か]けたら「[覚:おぼ]えた」に なるよ。');
-    }
+    var right = uniq(items.filter(function (x) { return x.result === 'correct'; }).map(function (x) { return x.ch; })).map(Store.get).filter(Boolean);
+    var got = right.filter(function (r) { return r.status === 'mastered' && r.masteredAt === r.lastAt; }).length, later = right.filter(function (r) { return doneToday(r); }).length;
+    if (got) $('rNote').textContent += ' ' + got + K('字が「[覚:おぼ]えた」に なったよ！');
+    if (later) $('rNote').textContent += ' ' + K('まだ [苦手:にがて]の ') + later + K('字は、つづきは あした。あしたも [書:か]けたら「[覚:おぼ]えた」に なるよ。');
     function row(x) {
       return '<div class="ritem' + (x.again ? ' again' : '') + '"><span class="k">' + esc(x.word || x.ch) + '</span><span class="q qline">' + renderQ(x.parts ? x.mq : x.q, x.result === 'correct' ? 'answer' : 'wrong') +
         '</span><span class="pill ' + x.result + '">' + (x.again ? K('もう[一度:いちど] ') : '') + K(x.peeked && x.result === 'recog' ? '[書:か]き[順:じゅん]を [見:み]た' : PILL[x.result]) + '</span></div>';
