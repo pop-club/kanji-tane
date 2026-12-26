@@ -131,9 +131,9 @@
   function strokeOk(ch, std, n) { return n === std || (n === std - 1 && KYOYO.indexOf(ch) >= 0); }
 
   /*
-   * 似た字の対策：出題の字がこの表にあるときだけ、書いた線の形を調べる（書き順には よらない）。
-   * 形が合わなければ「まちがい」にはせず、書き直しにする（reason: 'shape'、pair: 型）。
-   * しきい値は 合成の筆跡で決めた仮の値。指やペンの実例で 確かめてから 公開する。
+   * 五と王：正しく書いた五が 王に（王が 五に）読まれやすいので、2位でも 形が はっきり 出題の字なら 助ける。
+   * 助けるだけで、いま正解になる字を 止めることはしない。書き順には よらない。
+   * しきい値は 合成の筆跡で決め、実際の五の記録で確かめた値。
    */
   function box(st) {
     var xs = st.map(function (p) { return p[0]; }), ys = st.map(function (p) { return p[1]; });
@@ -154,55 +154,31 @@
     var body = st.slice(0, at + 1), b = box(body);
     return tail <= 0.3 * total && b.h > 2 * b.w ? body : st;
   }
-  var SHAPE = {
-    // 長さ比：上の横線 ÷ 下の横線（横線が ちょうど2本のときだけ 分かる）
-    length: function (list) {
-      var h = list.map(box).filter(function (b) { return b.w > 2 * b.h; }).sort(function (p, q) { return p.y0 - q.y0; });
-      return h.length === 2 ? h[0].w / h[1].w : null;
-    },
-    // 折れ：横にも たてにも 大きく動いて 曲がる線（五の3画目）が、どれだけ 曲がっているか。
-    // はね・反りが 大きいだけの 横線や たて線は、数えない
-    bend: function (list) {
-      var all = box([].concat.apply([], list));
-      return Math.max.apply(null, list.map(trimHook).map(function (st) {
-        var b = box(st);
-        if (b.w < 0.25 * all.w || b.h < 0.32 * all.h) return 0;
-        var p = st[0], q = st[st.length - 1], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
-        return Math.max.apply(null, st.map(function (m) { return Math.abs((q[0] - p[0]) * (p[1] - m[1]) - (p[0] - m[0]) * (q[1] - p[1])) / len; })) / len;
-      }));
-    },
-    // 位置：いちばん下まで とどく線の 書きはじめの高さ（字の上から の割合）
-    start: function (list) {
-      var boxes = list.map(box), top = Math.min.apply(null, boxes.map(function (b) { return b.y0; })), bottom = Math.max.apply(null, boxes.map(function (b) { return b.y1; }));
-      var low = 0;
-      boxes.forEach(function (b, i) { if (b.y1 > boxes[low].y1) low = i; });
-      var st = list[low];
-      return (box(st.slice(0, Math.ceil(st.length / 4))).y0 - top) / (bottom - top || 1);
-    }
-  };
-  var PAIRS = {
-    '土': { type: 'length', ok: function (v) { return v < 1; } },
-    '士': { type: 'length', ok: function (v) { return v > 1; } },
-    // sure と rival：1位が rival でも、形が はっきり 出題の字なら 助ける（rescue）。sure は ok より きびしい
-    '五': { type: 'bend', ok: function (v) { return v > 0.12; }, rival: '王', sure: function (v) { return v >= 0.2; } },
-    '王': { type: 'bend', ok: function (v) { return v < 0.2; }, rival: '五', sure: function (v) { return v <= 0.12; } },
-    '己': { type: 'start', ok: function (v) { return v > 0.25; } }
-  };
-  function shapeValue(p, paths) {
-    if (!p || !paths || !paths.length || paths.some(function (s) { return !s.length; })) return null;
-    return SHAPE[p.type](paths);
+  // 横にも たてにも 大きく動く線が、どれだけ 曲がっているか（v）と、書いた字の どの高さから 始まるか（top、0 = いちばん上）。
+  // minW・minH より小さい線（はね・反りが 大きいだけの 横線や たて線）は、0 と数える
+  function bends(list, minW, minH) {
+    var all = box([].concat.apply([], list));
+    return list.map(trimHook).map(function (st) {
+      var b = box(st), top = (b.y0 - all.y0) / (all.h || 1);
+      if (b.w < minW * all.w || b.h < minH * all.h) return { v: 0, top: top };
+      var p = st[0], q = st[st.length - 1], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      return { v: Math.max.apply(null, st.map(function (m) { return Math.abs((q[0] - p[0]) * (p[1] - m[1]) - (p[0] - m[0]) * (q[1] - p[1])) / len; })) / len, top: top };
+    });
   }
-  // true = 形は 出題の字として 通る（表にない字・調べられないときも true）
-  function shapeOk(ch, paths) {
-    var p = PAIRS.hasOwnProperty(ch) && PAIRS[ch], v = shapeValue(p, paths);
-    return v === null || p.ok(v);
-  }
+  var RESCUE = {
+    // 五: 折れた線が 1本だけで、上の横線より 下から始まる（互は 折れた線が2本、丑は いちばん上から 折れる）
+    '五': { rival: '王', sure: function (list) {
+      var bent = bends(list, 0.25, 0.32).filter(function (b) { return b.v >= 0.2; });
+      return bent.length === 1 && bent[0].top >= 0.2;
+    } },
+    // 王: 折れた線が ない。五の3画目が 短くても 見のがさないように、小さめの線も 調べる
+    '王': { rival: '五', sure: function (list) { return bends(list, 0.2, 0.15).every(function (b) { return b.v <= 0.12; }); } }
+  };
   // true = 似た字（seenAs）に 読まれたけれど、形は はっきり 出題の字（調べられないときは false）
   function shapeRescue(ch, seenAs, paths) {
-    var p = PAIRS.hasOwnProperty(ch) && PAIRS[ch];
-    if (!p || !p.sure || p.rival !== seenAs) return false;
-    var v = shapeValue(p, paths);
-    return v !== null && p.sure(v);
+    var p = RESCUE.hasOwnProperty(ch) && RESCUE[ch];
+    if (!p || p.rival !== seenAs || !paths || !paths.length || paths.some(function (s) { return !s.length; })) return false;
+    return p.sure(paths);
   }
 
   function judge(candidates, answer, opts) {
@@ -213,7 +189,6 @@
     for (var i = 0; i < candidates.length; i++) if (candidates[i].char === answer) { rank = i; break; }
     if (rank === 0) {
       if (opts.std && !strokeOk(answer, opts.std, opts.strokes)) return { result: 'retry', rank: 0, reason: 'strokes' };
-      if (!shapeOk(answer, opts.paths)) return { result: 'retry', rank: 0, reason: 'shape', pair: PAIRS[answer].type };
       return { result: 'correct', rank: 0 };
     }
     var r = rank > 0 ? candidates[rank].score / candidates[0].score : Infinity;
@@ -275,7 +250,7 @@
   function setUserStrict(v) { userStrict = !!v; }
 
   var api = {
-    recognize: recognize, judge: judge, strokeOk: strokeOk, shapeOk: shapeOk, resample: resample, features: features,
+    recognize: recognize, judge: judge, strokeOk: strokeOk, shapeRescue: shapeRescue, resample: resample, features: features,
     setCandidateSet: setCandidateSet, setStrokePenalty: setStrokePenalty, setUserWeight: setUserWeight, setUserStrict: setUserStrict,
     makePattern: makePattern, addPatterns: addPatterns, clearPatterns: clearPatterns,
     setExtras: setExtras, setUseExtras: setUseExtras, setReplaced: setReplaced,

@@ -2,7 +2,7 @@
  * かんじのたね 学習アプリ
  * 画面: #home #grade #test #result #weak #print #data #about
  * 習得のきまり（指示書 7章）:
- *   はじめて正解 → おぼえかけ / まちがい → にがて / 2回つづけて正解 → おぼえた（1週間後に再確認）
+ *   はじめて正解 → おぼえかけ / まちがい → にがて / つづけて正解した2回めが べつの日 → おぼえた（1週間後に再確認）
  *   再確認でまちがい → にがてに戻す / 読み取れなかった・判定ミスは まちがいにしない
  */
 (function () {
@@ -133,12 +133,30 @@
     return Store.get(ch) || { char: ch, grade: QG[ch] || 0, status: 'new', correct: 0, wrong: 0, streak: 0, recogErr: 0, history: [] };
   }
   function isDue(r, now) { return r.status === 'mastered' && r.reviewAt && r.reviewAt <= (now || Date.now()); }
+  // さいごの まちがいより あとに、今日より前の日の 正解が あるか（同じ日に 2回 正解しただけでは「おぼえた」にしない。中山の決定 2026-12-26）
+  function correctOnOtherDay(r, now) {
+    var today = new Date(now).toDateString(), h = r.history || [];
+    for (var i = h.length - 1; i >= 0 && h[i].r !== 'wrong'; i--) {
+      if (h[i].r === 'correct' && new Date(h[i].at).toDateString() !== today) return true;
+    }
+    return false;
+  }
+  // にがての字で、さいごの まちがいより あとに 今日 正解したか。今日の分は おわりなので、あしたまで「きょうの ふくしゅう」に出さない（中山の決定 2026-12-26）
+  function doneToday(r, now) {
+    var today = new Date(now || Date.now()).toDateString(), h = r.history || [];
+    if (r.status !== 'weak') return false;
+    for (var i = h.length - 1; i >= 0 && h[i].r !== 'wrong'; i--) {
+      if (h[i].r === 'correct' && new Date(h[i].at).toDateString() === today) return true;
+    }
+    return false;
+  }
   function applyResult(ch, qid, result) {
     var r = rec(ch), now = Date.now();
     if (result === 'correct') {
       r.correct++; r.streak++;
-      if (r.status === 'mastered') { r.reviewAt = null; r.checkedAt = now; }       // 再確認に合格
-      else if (r.streak >= 2) { r.status = 'mastered'; r.masteredAt = now; r.reviewAt = now + REVIEW_AFTER; }
+      if (r.status === 'mastered') {
+        if (isDue(r, now)) { r.reviewAt = null; r.checkedAt = now; }   // 再確認に合格。1週間たつ前の正解では、再確認の予定を のこす
+      } else if (r.streak >= 2 && correctOnOtherDay(r, now)) { r.status = 'mastered'; r.masteredAt = now; r.reviewAt = now + REVIEW_AFTER; }
       else if (r.status !== 'weak') r.status = 'candidate';
     } else if (result === 'wrong') {
       r.wrong++; r.streak = 0; r.status = 'weak'; r.reviewAt = null;
@@ -160,7 +178,7 @@
   }
   function reviewList() {
     var all = Store.all(), now = Date.now();
-    return Object.keys(all).filter(function (ch) { return inMode(ch) && (all[ch].status === 'weak' || isDue(all[ch], now)); })
+    return Object.keys(all).filter(function (ch) { return inMode(ch) && (all[ch].status === 'weak' ? !doneToday(all[ch], now) : isDue(all[ch], now)); })
       .sort(function (a, b) { return (all[a].lastAt || 0) - (all[b].lastAt || 0); });
   }
 
@@ -505,18 +523,19 @@
   // ---------- ホーム ----------
   function renderHome() {
     var rv = reviewList();
-    var weak = Object.keys(Store.all()).filter(function (ch) { return inMode(ch) && Store.get(ch).status === 'weak'; }).length;
+    var weakChars = Object.keys(Store.all()).filter(function (ch) { return inMode(ch) && Store.get(ch).status === 'weak'; }), weak = weakChars.length;
+    var later = weakChars.some(function (ch) { return doneToday(Store.get(ch)); });   // 今日の分は おわった にがての字が あるか
     $('hReview').textContent = rv.length;
     $('hWeak').textContent = weak;
     $('hReviewBtn').disabled = !rv.length;
-    $('hReviewBtn').textContent = rv.length ? K('[苦手:にがて]を [復習:ふくしゅう] する（') + Math.min(rv.length, 10) + K('[問:もん]）') : K('[復習:ふくしゅう]する [漢字:かんじ]は ないよ');
+    $('hReviewBtn').textContent = rv.length ? K('[苦手:にがて]を [復習:ふくしゅう] する（') + Math.min(rv.length, 10) + K('[問:もん]）') : later ? K('つづきは あした！') : K('[復習:ふくしゅう]する [漢字:かんじ]は ないよ');
     var html = '', big = null;
     levels().forEach(function (g) {
       if (!hasGrade(g)) {
         html += '<div class="level soon"><span></span><span>' + K(SHORT_NAME[g]) + '</span><span class="bar"></span><span class="n">' + K('[準備中:じゅんびちゅう]') + '</span></div>';
         return;
       }
-      // 数字は「せいかいした字（おぼえた＋おぼえかけ）」。おぼえた は2回つづけて正解したときなので、1回めのテストでは 0 のまま
+      // 数字は「せいかいした字（おぼえた＋おぼえかけ）」。おぼえた は べつの日にも つづけて正解したときなので、1回めのテストでは 0 のまま
       var chars = gradeChars(g), c = statusCounts(chars), t = chars.length, done = c.mastered + c.candidate, tested = t - c.new;
       var st = plantStage(done, t, c.mastered);
       plantInfo[g] = { st: st, done: done, total: t, mastered: c.mastered, candidate: c.candidate };
@@ -898,7 +917,7 @@
     try {
       if (strokes.length) {
         cands = R.recognize(strokes, { width: 256, height: 256 }, 10);
-        judged = judgeWritten(cands, it.ch, strokes.length);
+        judged = judgeWritten(cands, it.ch, strokes);
       }
     } catch (e) {}
     var mp = it.parts ? it.parts.filter(function (p) { return p.main; })[0] : null;
@@ -1005,7 +1024,7 @@
     if (practiceBusy) return;
     var it = cur(), padEl = $('tPad');
     var cands = R.recognize(pad.strokes(), { width: pad.size(), height: pad.size() }, 10);
-    var j = judgeWritten(cands, it.ch, pad.strokes().length), ok = j.result === 'correct';
+    var j = judgeWritten(cands, it.ch, pad.strokes()), ok = j.result === 'correct';
     padEl.classList.remove('ok', 'ng'); void padEl.offsetWidth;
     if (ok) {
       practiceOk++;
@@ -1030,7 +1049,7 @@
   // 書き直し：いまの線を うすく残して、枠をあける
   function keepAsGhost(p) { p.setGhost(p.strokes()); p.clear(); }
   // 画面で書いた字の判定。画数が標準とちがう字は正解にしない
-  function judgeWritten(cands, ch, strokes) { return R.judge(cands, ch, { std: STD_STROKES[ch], strokes: strokes }); }
+  function judgeWritten(cands, ch, paths) { return R.judge(cands, ch, { std: STD_STROKES[ch], strokes: paths.length, paths: paths }); }
   $('tUndo').onclick = function () { pad.undo(); };
   $('tClear').onclick = function () { pad.clear(); };
   $('tAnswer').onclick = function () {
@@ -1040,13 +1059,13 @@
     var it = cur();
     if (it.parts) { answerWord(it); return; }
     var cands = R.recognize(pad.strokes(), { width: pad.size(), height: pad.size() }, 10);
-    var j = judgeWritten(cands, it.ch, pad.strokes().length);
+    var j = judgeWritten(cands, it.ch, pad.strokes());
     it.tries++;
     // 画数がちがうと読み取れないことが多い（例: 五の2画目と3画目をつなげる）。
     // 1回めは画数のヒントを出して書き直し、2回めも画数がちがえば理由を伝えてまちがいにする。
     var std = STD_STROKES[it.ch], n = pad.strokes().length, mismatch = !!std && !R.strokeOk(it.ch, std, n);
     if (j.result === 'correct') {
-      feedback('correct', K('[正解:せいかい]！'), it.peeked ? peekNote() : it.again ? K('[今度:こんど]は [書:か]けたね。[別:べつ]の [日:ひ]にも [書:か]けたら「[覚:おぼ]えた」に なるよ。') : '', true, false);
+      feedback('correct', K('[正解:せいかい]！'), it.peeked ? peekNote() : it.again ? K('[今度:こんど]は [書:か]けたね。[次:つぎ]の テストで [書:か]けて、[別:べつ]の [日:ひ]にも [書:か]けたら「[覚:おぼ]えた」に なるよ。') : '', true, false);
       finishItem('correct');
       if (it.peeked) pending = 'recog';   // 書き順を見たあとの正解は 記録に入れない
     } else if (mismatch && !it.strokeHinted) {
@@ -1107,7 +1126,7 @@
     var tops = [];
     it.parts.forEach(function (q) {
       if (q.ok) return;
-      var c = R.recognize(q.strokes, { width: q.size, height: q.size }, 10), j = judgeWritten(c, q.ch, q.strokes.length);
+      var c = R.recognize(q.strokes, { width: q.size, height: q.size }, 10), j = judgeWritten(c, q.ch, q.strokes);
       q.reason = j.reason; q.res = j.result; q.seenAs = j.seenAs; q.cands = c; q.judged = j; q.ok = j.result === 'correct';
       var std = STD_STROKES[q.ch]; q.mismatch = !!std && !R.strokeOk(q.ch, std, q.strokes.length);
       if (q.main) it.top = c.slice(0, 5).map(function (x) { return x.char; }).join('');
@@ -1444,7 +1463,7 @@
     var it = dCur(), step = DSTEPS[it.step], padEl = $('dPad');
     var cands = R.recognize(dpad.strokes(), { width: dpad.size(), height: dpad.size() }, 10);
     var std = STD_STROKES[it.ch], n = dpad.strokes().length;
-    var ok = judgeWritten(cands, it.ch, n).result === 'correct';
+    var ok = judgeWritten(cands, it.ch, dpad.strokes()).result === 'correct';
     padEl.classList.remove('ok', 'ng'); void padEl.offsetWidth;
     if (ok) {
       dBusy = true; dpad.setInk('--ok'); dpad.lock(true); padEl.classList.add('ok');
@@ -1634,6 +1653,10 @@
       (recog ? K(' [読:よ]み[取:と]れなかった ') + recog + K('字は [間違:まちが]いに していません。') : '') +
       (peeked ? K(' [書:か]き[順:じゅん]を [見:み]た ') + peeked + K('字は [記録:きろく]に [入:い]れていません。') : '') +
       (again.length ? K(' もう[一度:いちど]：') + again.filter(function (x) { return x.result === 'correct'; }).length + ' / ' + again.length + K('字 [書:か]けました。') : '');
+    // にがての字は、その日に 正解しても にがてのまま。つづきが あしたに あることを 伝える
+    if (items.some(function (x) { var r = x.result === 'correct' && Store.get(x.ch); return r && doneToday(r); })) {
+      $('rNote').textContent += ' ' + K('[正解:せいかい]した [苦手:にがて]の [漢字:かんじ]は、つづきは あした。あしたも [書:か]けたら「[覚:おぼ]えた」に なるよ。');
+    }
     function row(x) {
       return '<div class="ritem' + (x.again ? ' again' : '') + '"><span class="k">' + esc(x.word || x.ch) + '</span><span class="q qline">' + renderQ(x.parts ? x.mq : x.q, x.result === 'correct' ? 'answer' : 'wrong') +
         '</span><span class="pill ' + x.result + '">' + (x.again ? K('もう[一度:いちど] ') : '') + K(x.peeked && x.result === 'recog' ? '[書:か]き[順:じゅん]を [見:み]た' : PILL[x.result]) + '</span></div>';

@@ -297,14 +297,6 @@ body.dlg-open { overflow: hidden; }
 .fb dd { margin: 0; overflow-wrap: anywhere; }
 .fb .mline { display: inline-flex; font-size: 1rem; column-gap: .3em; }
 .fb .mline .qr { font-size: .55em; }
-.fb .overlaybtn { align-self: flex-start; }
-.fb .overlaybtn[hidden] { display: none; }
-.overlaybox { align-self: center; width: min(240px, 100%); background: #fff; border: 2px solid var(--line); border-radius: 12px; }
-.overlaybox[hidden] { display: none; }
-.overlaybox svg { display: block; width: 100%; height: auto; }
-.overlaybox text { fill: #c3d3e6; font-family: var(--font-kanji); text-anchor: middle; dominant-baseline: central; }
-.overlaybox polyline { fill: none; }
-.overlaybox g { stroke: #16232f; stroke-linecap: round; stroke-linejoin: round; }
 .fb .practice { align-self: stretch; background: var(--ok); border-color: var(--ok); color: var(--ok-ink); font-size: clamp(.95rem, 4.4vw, 1.1rem); white-space: nowrap; padding: 0 12px; box-shadow: 0 4px 0 color-mix(in srgb, var(--ok) 60%, #000); }
 .fb .practice:active { transform: translateY(2px); box-shadow: 0 2px 0 color-mix(in srgb, var(--ok) 60%, #000); }
 .fb .pmsg.ok { color: var(--ok); font-size: 1.1rem; }
@@ -612,7 +604,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
         <h2 id="hLevelsTitle">がくねんごとの おぼえぐあい</h2>
         <div class="levels" id="hLevels"></div>
         <div class="legend"><span class="lm" data-k="[覚:おぼ]えた">おぼえた</span><span class="lc" data-k="[覚:おぼ]えかけ">おぼえかけ</span><span class="lw" data-k="[苦手:にがて]">にがて</span></div>
-        <p class="sub" style="font-size:.78rem" data-k="[数字:すうじ]は [正解:せいかい]した [漢字:かんじ]の [数:かず]。[違:ちが]う [日:ひ]に 2[回:かい] [続:つづ]けて [正解:せいかい]すると「[覚:おぼ]えた」に なるよ。">すうじは せいかいした かんじの かず。ちがう ひに 2かい つづけて せいかいすると「おぼえた」に なるよ。</p>
+        <p class="sub" style="font-size:.78rem" data-k="[数字:すうじ]は [正解:せいかい]した [漢字:かんじ]の [数:かず]。[正解:せいかい]した [漢字:かんじ]を、[別:べつ]の [日:ひ]にも [続:つづ]けて [正解:せいかい]すると「[覚:おぼ]えた」に なるよ。">すうじは せいかいした かんじの かず。せいかいした かんじを、べつの ひにも つづけて せいかいすると「おぼえた」に なるよ。</p>
       </div>
     </div>
   </section>
@@ -904,7 +896,8 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
         <li>答えの字と別の字で迷ったときは、「もういちど かいてね」と表示し、まちがいにはしません。3回読み取れなかったときも、まちがいにはしません。</li>
         <li>正しく書いたのに「まちがい」になったときは、「ただしく かいたのに まちがいに なった」を押すと、まちがいとして記録しません。</li>
         <li>まちがえて書いたのに「せいかい」になったときは、「まちがえて かいたのに せいかいに なった」を押すと、せいかいとして記録しません。</li>
-        <li>違う日に2回続けて正解すると「おぼえた」になり、1週間後にもう一度確認します。同じ日に何回正解しても、1回分として数えます。</li>
+        <li>正解した字を、別の日にも続けて正解すると「おぼえた」になり、1週間後にもう一度確認します。同じ日に何回正解しても、1回分として数えます。</li>
+        <li>「にがて」の字は、その日に1回正解すると「きょうの ふくしゅう」から外れ、次の日にまた出ます。</li>
       </ul>
       <h2>使っているもの</h2>
       <ul>

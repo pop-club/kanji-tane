@@ -141,6 +141,15 @@
     }
     return false;
   }
+  // にがての字で、さいごの まちがいより あとに 今日 正解したか。今日の分は おわりなので、あしたまで「きょうの ふくしゅう」に出さない（中山の決定 2026-12-26）
+  function doneToday(r, now) {
+    var today = new Date(now || Date.now()).toDateString(), h = r.history || [];
+    if (r.status !== 'weak') return false;
+    for (var i = h.length - 1; i >= 0 && h[i].r !== 'wrong'; i--) {
+      if (h[i].r === 'correct' && new Date(h[i].at).toDateString() === today) return true;
+    }
+    return false;
+  }
   function applyResult(ch, qid, result) {
     var r = rec(ch), now = Date.now();
     if (result === 'correct') {
@@ -169,7 +178,7 @@
   }
   function reviewList() {
     var all = Store.all(), now = Date.now();
-    return Object.keys(all).filter(function (ch) { return inMode(ch) && (all[ch].status === 'weak' || isDue(all[ch], now)); })
+    return Object.keys(all).filter(function (ch) { return inMode(ch) && (all[ch].status === 'weak' ? !doneToday(all[ch], now) : isDue(all[ch], now)); })
       .sort(function (a, b) { return (all[a].lastAt || 0) - (all[b].lastAt || 0); });
   }
 
@@ -214,13 +223,23 @@
     return midLoading;
   }
   // 準1級・1級の字の手本（約3MB・約8MB）は、その字をテストするときだけ読む
-  var extLoading = {}, extChars = '';
+  var extLoading = {};
+  // 読み取りの候補の字を、いま出す字に合わせる。準1級・1級の字は、その級の字を書くときだけ候補に入れる
+  // （入れたままだと、五が 丑 に読まれるなど、ほかの級の字の読み取りが 悪くなる）
+  var candKey = '';
+  function useCandidates(chars) {
+    var lv = {};
+    chars.forEach(function (ch) { if (GRADE_OF[ch] >= 11) lv[GRADE_OF[ch]] = true; });
+    var key = Object.keys(lv).sort().join();
+    if (key === candKey) return;
+    candKey = key;
+    R.setCandidateSet((window.JOYO_KANJI || '') + Object.keys(lv).map(function (k) { return GL[k] || ''; }).join(''));
+  }
+  function itemChars(it) { return [it.ch].concat((it.parts || []).map(function (p) { return p.ch; })); }
   function loadExtRefs(lv) {
     if (!extLoading[lv]) extLoading[lv] = loadMidRefs().then(function () { return loadRefs('vendor/kanjivg-refs/kvg-refs-' + lv + '.js'); }).then(function () {
       var add = window['POPKANJI_KVG_REFS_' + lv] || [];
       add.forEach(function (p) { if (!STD_STROKES[p[0]]) STD_STROKES[p[0]] = p[1]; });   // 常用外の字の画数は KanjiVG の画数
-      extChars += GL[lv] || '';
-      R.setCandidateSet((window.JOYO_KANJI || '') + extChars);
       var all = (window.POPKANJI_KVG_REFS || []).concat(window.POPKANJI_KVG_REFS_MID || []);
       [11, 12].forEach(function (k) { all = all.concat(window['POPKANJI_KVG_REFS_' + k] || []); });
       R.setKvgRefs(all);
@@ -514,11 +533,12 @@
   // ---------- ホーム ----------
   function renderHome() {
     var rv = reviewList();
-    var weak = Object.keys(Store.all()).filter(function (ch) { return inMode(ch) && Store.get(ch).status === 'weak'; }).length;
+    var weakChars = Object.keys(Store.all()).filter(function (ch) { return inMode(ch) && Store.get(ch).status === 'weak'; }), weak = weakChars.length;
+    var later = weakChars.some(function (ch) { return doneToday(Store.get(ch)); });   // 今日の分は おわった にがての字が あるか
     $('hReview').textContent = rv.length;
     $('hWeak').textContent = weak;
     $('hReviewBtn').disabled = !rv.length;
-    $('hReviewBtn').textContent = rv.length ? K('[苦手:にがて]を [復習:ふくしゅう] する（') + Math.min(rv.length, 10) + K('[問:もん]）') : K('[復習:ふくしゅう]する [漢字:かんじ]は ないよ');
+    $('hReviewBtn').textContent = rv.length ? K('[苦手:にがて]を [復習:ふくしゅう] する（') + Math.min(rv.length, 10) + K('[問:もん]）') : later ? K('つづきは あした！') : K('[復習:ふくしゅう]する [漢字:かんじ]は ないよ');
     var html = '', big = null;
     levels().forEach(function (g) {
       if (!hasGrade(g)) {
@@ -750,6 +770,7 @@
   }
   var answered = false, pending = null, practicing = false;
   function showItem() {
+    useCandidates(itemChars(cur()));   // テストの途中で 練習の画面に行くと 変わるので、1問ごとに合わせる
     var it = cur(), n = session.items.length, k = KANJI[it.ch];
     answered = false; pending = null; practicing = false; practiceBusy = false;
     pad.setGuide(null); pad.setInk(null); $('tPad').classList.remove('ok', 'ng');
@@ -821,14 +842,12 @@
     var html = '<div class="fb ' + kind + '" role="status"><div class="head">' + (showAns ? '<span class="ans' + (it.parts ? ' word' : '') + '">' + esc(it.parts ? it.word : it.ch) + '</span>' : '') + '<div><div class="verdict">' + verdict + '</div>' +
       (detail || order ? '<div>' + (detail || '') + (order ? ' <button type="button" class="orderbtn" id="tOrderBtn">▶ ' + K('[書:か]き[順:じゅん]を [見:み]る') + '</button>' : '') + '</div>' : '') + '</div></div>' + (withInfo ? infoDl(it.ch) : '') +
       (kind === 'wrong' || kind === 'recog' ? '<button class="btn practice" id="tPractice">✏️ ' + K('お[手本:てほん]を [見:み]て [練習:れんしゅう]する') + '</button><div class="pmsg" id="tPmsg" aria-live="polite"></div>' : '') +
-      (kind === 'wrong' || kind === 'recog' ? '<button type="button" class="orderbtn overlaybtn" id="tOverlay" aria-expanded="false" hidden></button><div class="overlaybox" id="tOverlayBox" hidden></div>' : '') +
       (misjudge ? '<button class="misjudge" id="tMis">' + K('[正:ただ]しく [書:か]いたのに [間違:まちが]いに なった') + '</button>' : '') +
       (kind === 'correct' ? '<button class="misjudge" id="tMisOk">' + K('[間違:まちが]えて [書:か]いたのに [正解:せいかい]に なった') + '</button>' : '') +
       '<div class="rmsg" id="tRmsg" aria-live="polite" hidden></div></div>' +
       (order ? '<div class="orderpop" id="tOrderPop" role="dialog" aria-modal="true" aria-label="' + esc(K('[書:か]き[順:じゅん]')) + '" hidden></div>' : '');
     $('tFb').innerHTML = html; $('tFb').hidden = false;
     if (order) $('tOrderBtn').onclick = function () { showOrderPop(it, order); };
-    if ($('tOverlay')) setupOverlay($('tOverlay'));
     setTimeout(fitPad, 0);
     // 間違えたときの練習は、練習モードと同じ画面（大きな書く枠）で1字だけ。終わったらテストに戻る
     if ($('tPractice')) $('tPractice').onclick = function () {
@@ -906,6 +925,7 @@
   function reportPayload(type, it) {
     var strokes = it.strokes || [];   // finishItem で 256 座標にしたもの（熟語は出題の字）
     var cands = [], judged = null;
+    useCandidates(itemChars(it));
     try {
       if (strokes.length) {
         cands = R.recognize(strokes, { width: 256, height: 256 }, 10);
@@ -996,23 +1016,6 @@
     updateAnswerBtn();
     fitPad();
   }
-  // 自分の字に お手本を うすく かさねた図を、結果の中に出す（書く枠は 画面の下で 見えないことがある）
-  function setupOverlay(btn) {
-    var it = cur(), box = $('tOverlayBox'), on = false;
-    // 熟語は、書けなかった最初の字（なければ出題の字）を くらべる
-    var part = it.parts && (it.parts.filter(function (p) { return !p.ok && p.strokes; })[0] || it.parts.filter(function (p) { return p.main && p.strokes; })[0]);
-    var ch = part ? part.ch : it.ch, list = part ? part.strokes : it.parts ? [] : pad.strokes(), size = part ? part.size : pad.size();
-    if (!list.length) return;
-    var label = function () { btn.textContent = on ? K('くらべるのを とじる') : K('お[手本:てほん]と くらべる') + (part ? '（' + ch + '）' : ''); btn.setAttribute('aria-expanded', on); };
-    var lines = list.map(function (st) {
-      return '<polyline points="' + (st.length > 1 ? st : [st[0], st[0]]).map(function (q) { return Math.round(q[0]) + ',' + Math.round(q[1]); }).join(' ') + '" />';
-    }).join('');
-    box.innerHTML = '<svg viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + esc(K('お[手本:てほん]と じぶんの [字:じ]')) + '">' +
-      '<text x="' + size / 2 + '" y="' + size * 0.53 + '" font-size="' + size * 0.8 + '">' + esc(ch) + '</text>' +
-      '<g stroke-width="' + Math.max(6, size / 40) + '">' + lines + '</g></svg>';
-    btn.hidden = false; label();
-    btn.onclick = function () { on = !on; box.hidden = !on; label(); if (on) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
-  }
   // まちがえた字の練習：お手本をうすく出して、なぞって書く。記録（まちがい）は変えない
   var practiceOk = 0, practiceBusy = false;
   function startPractice() {
@@ -1049,7 +1052,7 @@
       }, 1400);
     } else {
       padEl.classList.add('ng');
-      $('tPmsg').textContent = j.reason === 'strokes' ? STD_STROKES[it.ch] + K('[画:かく]で [書:か]いてみよう（[今:いま]は ') + pad.strokes().length + K('[画:かく]）') : j.reason === 'shape' ? shapeHint(j) : K('おしい！ お[手本:てほん]を よく [見:み]て [書:か]こう');
+      $('tPmsg').textContent = j.reason === 'strokes' ? STD_STROKES[it.ch] + K('[画:かく]で [書:か]いてみよう（[今:いま]は ') + pad.strokes().length + K('[画:かく]）') : K('おしい！ お[手本:てほん]を よく [見:み]て [書:か]こう');
       $('tPmsg').className = 'pmsg ng';
       setTimeout(function () { padEl.classList.remove('ng'); }, 600);
     }
@@ -1059,11 +1062,6 @@
   function keepAsGhost(p) { p.setGhost(p.strokes()); p.clear(); }
   // 画面で書いた字の判定。画数が標準とちがう字は正解にしない
   function judgeWritten(cands, ch, paths) { return R.judge(cands, ch, { std: STD_STROKES[ch], strokes: paths.length, paths: paths }); }
-  // 形の対策で 書き直しになったときの 一言（どの字かは 言わない）
-  function shapeHint(j) {
-    return j.pair === 'length' ? K('[横:よこ]の [線:せん]の [長:なが]さに [気:き]をつけてね') :
-      j.pair === 'bend' ? K('[線:せん]の [曲:ま]がるところに [気:き]をつけてね') : K('[線:せん]を [書:か]きはじめる [場所:ばしょ]に [気:き]をつけてね');
-  }
   $('tUndo').onclick = function () { pad.undo(); };
   $('tClear').onclick = function () { pad.clear(); };
   $('tAnswer').onclick = function () {
@@ -1079,7 +1077,7 @@
     // 1回めは画数のヒントを出して書き直し、2回めも画数がちがえば理由を伝えてまちがいにする。
     var std = STD_STROKES[it.ch], n = pad.strokes().length, mismatch = !!std && !R.strokeOk(it.ch, std, n);
     if (j.result === 'correct') {
-      feedback('correct', K('[正解:せいかい]！'), it.peeked ? peekNote() : it.again ? K('[今度:こんど]は [書:か]けたね。あと2[回:かい]、[違:ちが]う [日:ひ]に [書:か]けたら「[覚:おぼ]えた」に なるよ。') : '', true, false);
+      feedback('correct', K('[正解:せいかい]！'), it.peeked ? peekNote() : it.again ? K('[今度:こんど]は [書:か]けたね。[次:つぎ]の テストで [書:か]けて、[別:べつ]の [日:ひ]にも [書:か]けたら「[覚:おぼ]えた」に なるよ。') : '', true, false);
       finishItem('correct');
       if (it.peeked) pending = 'recog';   // 書き順を見たあとの正解は 記録に入れない
     } else if (mismatch && !it.strokeHinted) {
@@ -1092,10 +1090,6 @@
         feedback('retry', std + K('[画:かく]で [書:か]こう（[今:いま]') + n + K('[画:かく]）'), n < std ? K('1[画:かく]ずつ [離:はな]そう') : '', false, false, [it.ch]);
         keepAsGhost(pad);
       } else giveUpStrokes(std);
-    } else if (j.reason === 'shape' && it.tries < MAX_RETRY) {
-      feedback('retry', K('もう[一度:いちど] [書:か]いてね'), shapeHint(j), false, false);
-      keepAsGhost(pad);
-      $('tHint').hidden = true;
     } else if (j.result === 'retry' && it.tries < MAX_RETRY) {
       feedback('retry', K('もう[一度:いちど] ていねいに [書:か]いてね'), K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false);
       keepAsGhost(pad);
@@ -1162,9 +1156,8 @@
       paintWord();
       var hinted = bad.filter(function (q) { return q.mismatch; });
       var hint = hinted.map(function (q) { return (it.parts.indexOf(q) + 1) + K('[字:じ][目:め]は ') + STD_STROKES[q.ch] + K('[画:かく]'); }).join('、');
-      var shaped = bad.filter(function (q) { return q.reason === 'shape'; }).map(function (q) { return (it.parts.indexOf(q) + 1) + K('[字:じ][目:め]：') + shapeHint(q.judged); }).join('、');
       var orderChars = hinted.map(function (q) { return q.ch; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
-      feedback('retry', names(bad) + K('を もう[一度:いちど] ていねいに [書:か]いてね'), hint ? hint + K('で [書:か]いてみよう') : shaped ? shaped : K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false, orderChars.length ? orderChars : null);
+      feedback('retry', names(bad) + K('を もう[一度:いちど] ていねいに [書:か]いてね'), hint ? hint + K('で [書:か]いてみよう') : K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false, orderChars.length ? orderChars : null);
       pad.setGhost(bad[0].ghost, bad[0].ghostSize); pad.clear(); showCount(0); updateAnswerBtn();
     } else if (bad.every(function (q) { return q.res === 'retry' && !(q.mismatch && q.hinted); })) {
       feedback('recog', K('[読:よ]み[取:と]れませんでした'), K('[間違:まちが]いには しません。[答:こた]えは この [言葉:ことば]です。'), true, false);
@@ -1307,6 +1300,7 @@
         function () { $('loadstate').textContent = ''; netMsg(K('[手本:てほん]を [読:よ]み[込:こ]めませんでした。もう[一度:いちど] [試:ため]してね'), true); $('dStart').disabled = false; });
       return;
     }
+    useCandidates(chars);
     drill = { items: chars.map(function (ch) { return { ch: ch, done: false, misses: 0, step: 0, count: 0, peek: false }; }), idx: 0, back: opt && opt.back, word: opt && opt.word };
     $('dQuit').textContent = drill.back ? K('テストに [戻:もど]る') : K('やめる');
     if (!dpad) dpad = new window.PopKanjiPad($('dPad'), { onChange: function (n) { dShowCount(n); dUpdateBtns(); } });
@@ -1482,7 +1476,7 @@
     var it = dCur(), step = DSTEPS[it.step], padEl = $('dPad');
     var cands = R.recognize(dpad.strokes(), { width: dpad.size(), height: dpad.size() }, 10);
     var std = STD_STROKES[it.ch], n = dpad.strokes().length;
-    var j = judgeWritten(cands, it.ch, dpad.strokes()), ok = j.result === 'correct';
+    var ok = judgeWritten(cands, it.ch, dpad.strokes()).result === 'correct';
     padEl.classList.remove('ok', 'ng'); void padEl.offsetWidth;
     if (ok) {
       dBusy = true; dpad.setInk('--ok'); dpad.lock(true); padEl.classList.add('ok');
@@ -1501,7 +1495,7 @@
       it.misses++;
       padEl.classList.add('ng');
       setTimeout(function () { padEl.classList.remove('ng'); }, 600);
-      var msg = std && !R.strokeOk(it.ch, std, n) ? std + K('[画:かく]で [書:か]いてみよう（[今:いま]は ') + n + K('[画:かく]）') : j.reason === 'shape' ? shapeHint(j) : K('おしい！ もう[一度:いちど] [書:か]いてみよう');
+      var msg = std && !R.strokeOk(it.ch, std, n) ? std + K('[画:かく]で [書:か]いてみよう（[今:いま]は ') + n + K('[画:かく]）') : K('おしい！ もう[一度:いちど] [書:か]いてみよう');
       // 見ないで書くとき、2回うまくいかなかったら お手本を見せる（見たあとも、見ないで書けるまで続ける）
       if (step.key === 'recall' && !it.peek && it.misses >= 2) { it.peek = true; dShowStep(); msg = K('お[手本:てほん]を [見:み]て、もう[一度:いちど] [書:か]いてみよう'); }
       else keepAsGhost(dpad);
@@ -1672,6 +1666,10 @@
       (recog ? K(' [読:よ]み[取:と]れなかった ') + recog + K('字は [間違:まちが]いに していません。') : '') +
       (peeked ? K(' [書:か]き[順:じゅん]を [見:み]た ') + peeked + K('字は [記録:きろく]に [入:い]れていません。') : '') +
       (again.length ? K(' もう[一度:いちど]：') + again.filter(function (x) { return x.result === 'correct'; }).length + ' / ' + again.length + K('字 [書:か]けました。') : '');
+    // にがての字は、その日に 正解しても にがてのまま。つづきが あしたに あることを 伝える
+    if (items.some(function (x) { var r = x.result === 'correct' && Store.get(x.ch); return r && doneToday(r); })) {
+      $('rNote').textContent += ' ' + K('[正解:せいかい]した [苦手:にがて]の [漢字:かんじ]は、つづきは あした。あしたも [書:か]けたら「[覚:おぼ]えた」に なるよ。');
+    }
     function row(x) {
       return '<div class="ritem' + (x.again ? ' again' : '') + '"><span class="k">' + esc(x.word || x.ch) + '</span><span class="q qline">' + renderQ(x.parts ? x.mq : x.q, x.result === 'correct' ? 'answer' : 'wrong') +
         '</span><span class="pill ' + x.result + '">' + (x.again ? K('もう[一度:いちど] ') : '') + K(x.peeked && x.result === 'recog' ? '[書:か]き[順:じゅん]を [見:み]た' : PILL[x.result]) + '</span></div>';
@@ -1981,6 +1979,12 @@
     rd.onload = function () {
       var data;
       try { data = JSON.parse(rd.result); } catch (e) { $('dataMsg').textContent = 'ファイルを読めませんでした。かんじのたね で書き出したファイルを選んでください。'; return; }
+      // 今の記録は ファイルの記録に ぜんぶ 置きかわるので、記録があるときは 確認する
+      var now = Object.keys(Store.all()).length, when = data && data.exportedAt && new Date(data.exportedAt);
+      if (Store.canImport(data) && (now || Store.sessions().length) && !window.confirm('今の学習の記録（' + now + '字）を、ファイルの記録（' + data.kanji.length + '字' +
+        (when && !isNaN(when) ? '、' + when.toLocaleDateString('ja-JP') + ' に書き出し' : '') + '）に置き換えます。\n今の記録は消えて、元に戻せません。読み込みますか？')) {
+        $('dataMsg').textContent = '読み込みをやめました。今の記録はそのままです。'; return;
+      }
       Store.importData(data).then(function () { selected = null; $('dataMsg').textContent = '読み込みました。'; renderData(); },
         function (e) { $('dataMsg').textContent = e.message + '。かんじのたね で書き出したファイルを選んでください。'; });
     };

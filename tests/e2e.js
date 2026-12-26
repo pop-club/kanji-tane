@@ -133,7 +133,7 @@ async function main() {
     const ou = [line([25, 22], [82, 21]), line([29, 53], [79, 52]), line([54, 22], [54, 90]), line([15, 90], [94, 90])];
     const hane = [ou[0], ou[1], line([54, 22], [54, 90], [38, 80]), ou[3]];
     for (const [name, ch, st, want] of [['五の問題に 王と読まれやすい五', '五', go, true], ['五の問題に 王', '五', ou, false], ['五の問題に はねの大きい王', '五', hane, false],
-      ['王の問題に 王', '王', ou, true], ['王の問題に はねの大きい王', '王', hane, true], ['王の問題に 五', '王', go, false]]) {
+      ['王の問題に 王', '王', ou, true], ['王の問題に はねの大きい王', '王', hane, true]]) {
       const page = await startChar(ch, 0, 'sho');
       const fb = await answer(page, st);
       if (st === go && ch === '五') {
@@ -321,13 +321,98 @@ async function main() {
     check('1週間後の正解: 再確認に合格', r.status === 'mastered' && r.reviewAt === null && !!r.checkedAt, sum(r));
     r = await test(10, 10, false);
     check('まちがい: にがて', r.status === 'weak' && r.streak === 0, sum(r));
-    check('「もういちど」の案内は、違う日に あと2回', /あと2かい、ちがう ひに/.test(r.again), r.again.slice(0, 80));
-    r = await test(11, 10, true);
+    check('「もういちど」の案内は、つぎの テストと べつの日', /つぎの テストで かけて、べつの ひにも/.test(r.again), r.again.slice(0, 80));
+    const home = async (n) => {
+      await page.clock.setFixedTime(day0 + n * DAY);
+      await page.goto(base + '?h=' + n + '-' + Math.random() + '#home');
+      await page.waitForFunction(() => !document.querySelector('#loadstate').textContent && document.querySelector('#hLevels').children.length);
+      return page.evaluate(() => { const b = document.querySelector('#hReviewBtn'); return [document.querySelector('#hReview').textContent, document.querySelector('#hWeak').textContent, b.disabled, b.textContent].join('|'); });
+    };
+    let h = await home(11);
+    check('ふくしゅう: 次の日は 1もん出る', /^1\|1\|false\|.*1もん/.test(h), h);
+    await page.click('#hReviewBtn');
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    await answer(page, await strokesOf(page, '大'));
+    await page.click('#tNext');
+    await page.waitForSelector('#v-result:not([hidden])');
+    const note = await page.locator('#rNote').innerText();
+    check('ふくしゅう: 結果で「つづきは あした」と伝える', note.includes('つづきは あした'), note);
+    r = await record(page, '大');
+    h = await home(11);
+    check('ふくしゅう: 正解した字は 今日の分から外れ、にがては のこる', /^0\|1\|true\|.*つづきは あした！/.test(h), h);
+    h = await home(12);
+    check('ふくしゅう: 次の日に また出る', /^1\|1\|false/.test(h), h);
     check('まちがいの前の日の正解は 数えない', r.status === 'weak' && r.streak === 1, sum(r));
     r = await test(12, 10, true);
     check('違う日に2回つづけて正解: おぼえた', r.status === 'mastered' && r.reviewAt > 0, sum(r));
     check('おぼえた: 画面のエラーなし', !page.errors.length, page.errors.join());
     await page.context().close();
+  }
+
+  console.log('準1級のあとの候補の字・途中の練習');
+  {
+    const has = (page, ch) => page.evaluate((c) => window.KanjiCanvas.refPatterns.some((p) => p[0] === c), ch);
+    const page = await startGrade(11, 'kanken');
+    const ext = await targetChar(page);
+    check('準1級のテスト: その級の字が 候補に入る', await has(page, ext), ext);
+    // まちがえて、その場で常用の字の練習をしてから 次の問題へ
+    await page.click('#tSkip');
+    await page.click('#tPractice');
+    await ready(page, '#dPad', '#v-drillrun:not([hidden])');
+    await page.click('#dQuit');
+    await page.waitForSelector('#v-test:not([hidden])');
+    await page.click('#tNext');
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    const ch2 = await targetChar(page), fb = await answer(page, await strokesOf(page, ch2));
+    check(`準1級: 練習から戻った 次の問題（${ch2}）も 正解になる`, /せいかい！|正解！/.test(fb), fb.slice(0, 60));
+    await page.evaluate(() => { location.hash = '#home'; });
+    await page.waitForSelector('#v-home:not([hidden])');
+    await page.click('#modeSw button[data-m=sho]');
+    await page.evaluate(() => { location.hash = '#weak'; });
+    await page.locator('#wTabs button').nth(0).click();
+    for (const b of await page.locator('#wGroups button[aria-pressed=true]').all()) await b.click();
+    await page.locator('#wGroups button').filter({ hasText: '五' }).first().click();
+    await page.click('#wTest');
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    check('準1級のあとの 小1の五: 準1級の字は 候補に入らない', !(await has(page, ext)) && !(await has(page, '丑')) && await has(page, '五'), ext);
+    check('候補の字: 画面のエラーなし', !page.errors.length, page.errors.join());
+    await page.context().close();
+  }
+
+  console.log('学習データの読みこみの確認');
+  {
+    const page = await startChar('大', 0, 'sho');
+    await answer(page, await strokesOf(page, '大'));
+    await page.click('#tNext');
+    await page.waitForSelector('#v-result:not([hidden])');
+    await page.evaluate(() => { location.hash = '#data'; });
+    await page.waitForSelector('#v-data:not([hidden])');
+    const asked = [];
+    let yes = false;
+    page.on('dialog', (d) => { asked.push(d.message()); return yes ? d.accept() : d.dismiss(); });
+    const load = async (obj) => {
+      await page.evaluate(() => { document.querySelector('#dataMsg').textContent = ''; });
+      await page.locator('#v-data input[type=file]').setInputFiles({ name: 'k.json', mimeType: 'application/json', buffer: Buffer.from(typeof obj === 'string' ? obj : JSON.stringify(obj)) });
+      await page.waitForFunction(() => document.querySelector('#dataMsg').textContent);
+      return page.locator('#dataMsg').textContent();
+    };
+    const file = { app: 'kanji-tane', version: 1, exportedAt: '2026-12-01T00:00:00.000Z', kanji: [{ char: '小', grade: 1, status: 'weak', correct: 0, wrong: 1, streak: 0, history: [] }], sessions: [] };
+    let msg = await load({ app: 'other' });
+    check('ちがうファイル: 確認を出さずに 断る', !asked.length && /データではありません/.test(msg) && !!(await record(page, '大')), msg);
+    msg = await load(file);
+    check('読みこみ: 字数を出して 確認する', asked.length === 1 && /（1字）.*（1字、2026\/12\/1/.test(asked[0]), asked.join());
+    check('やめる: 今の記録は そのまま', /やめました/.test(msg) && !!(await record(page, '大')) && !(await record(page, '小')), msg);
+    yes = true;
+    msg = await load(file);
+    check('はい: ファイルの記録に 置きかわる', /読み込みました/.test(msg) && !(await record(page, '大')) && !!(await record(page, '小')), msg);
+    await page.context().close();
+    const fresh = await open('sho');
+    let n = 0; fresh.on('dialog', (d) => { n++; d.dismiss(); });
+    await fresh.goto(base + '#data');
+    await fresh.locator('#v-data input[type=file]').setInputFiles({ name: 'k.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+    await fresh.waitForFunction(() => /読み込みました/.test(document.querySelector('#dataMsg').textContent));
+    check('記録がない端末: 確認なしで 読みこむ', n === 0, String(n));
+    await fresh.context().close();
   }
 
   console.log('画数がちがうとき');
