@@ -200,12 +200,16 @@
   // used: 読めたデータ。Service Worker が動きだす前に読んだものは とっておかれていないので、動きだしたときに 知らせて とっておいてもらう
   var used = [], swc = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
   function tellUsed(files) { if (APP_VER && swc && swc.controller && files.length) swc.controller.postMessage({ type: 'used', version: APP_VER, files: files }); }
+  // すぐ閉じたり 読みこみ直したりしても とっておけるように、使ったファイルの名前を 端末におぼえておき、次に開いたときにも知らせる（版が変わったら 忘れる）
+  var USED_KEY = 'kt-used';
+  try { var u0 = JSON.parse(localStorage.getItem(USED_KEY) || 'null'); if (u0 && u0.v === APP_VER && Array.isArray(u0.files)) used = u0.files; } catch (e) {}
   if (swc) swc.addEventListener('controllerchange', function () { tellUsed(used); });
+  setTimeout(function () { tellUsed(used); }, 3000);
   function loadData(src, has) {
     var by = swc && swc.controller;
     return loadScript(src).then(function () { return has() ? null : loadScript(src); }).then(function () {
       if (!has()) throw new Error('no data');
-      used.push(src);
+      if (used.indexOf(src) < 0) { used.push(src); try { localStorage.setItem(USED_KEY, JSON.stringify({ v: APP_VER, files: used })); } catch (e) {} }
       if (swc && swc.controller !== by) tellUsed([src]);
     });
   }
@@ -226,9 +230,11 @@
   var loadText = { start: '', base: '', mid: '' };
   // text は ふりがな付きの もとの文（モードを変えたら 漢字・ひらがなを 出しなおす）
   var startHere = null;   // 読みこみを始めたときの 画面と級のままか
+  var waitBtns = [], waitHere = null;   // 待っているあいだの ボタンと「いまの画面か」（waitData）
   function setLoad(kind, text) { loadText[kind] = text; paintLoad(); }
   function paintLoad() {
     if (netHere && !netHere()) netMsg('');
+    paintWait();
     var start = loadText.start && startHere && startHere() ? loadText.start : '';
     $('loadstate').textContent = K(start || loadText.base || (mode === 'kanken' || !ready ? loadText.mid : ''));
   }
@@ -352,7 +358,15 @@
     return K('[通信:つうしん]できないので [問題:もんだい]を [読:よ]み[込:こ]めませんでした。インターネットに つないでから もう[一度:いちど] [試:ため]してね');
   }
   // wait（Promise）が終わってから then を動かす。そのあいだ ボタン（btns）を おせなくする。失敗したら知らせて ボタンを もどす
+  // 待っているあいだのボタンには、いまの画面・級のときだけ data-wait を付けて おせなくする。
+  // disabled は さわらない（選んだ数などで決まるものなので、古い値に もどしてしまわないように）
   var dataBack = null, waitNo = 0;
+  function paintWait() {
+    var on = !!waitHere && waitHere();
+    waitBtns.forEach(function (b) { if (on) b.dataset.wait = '1'; else delete b.dataset.wait; b.setAttribute('aria-busy', on); });
+  }
+  // ほかを待たずに始められたとき: 前の待ちは やめる（あとから勝手に始まらないように）
+  function stopWait() { if (dataBack) { waitNo++; dataBack(); netMsg(''); } }
   // いまの画面で選んでいるもの（テスト中は 何問目かも）。待っているあいだに変わったら、届いても 動かさない
   function pickKey() { return [mode, pickGrade, pickKind, dPickGrade, qPickGrade, session ? session.id + ':' + session.idx : ''].join('/'); }
   // refs: 手本を待つとき（問題データとは 知らせの文がちがう。時間切れは loadRefs にある）
@@ -360,9 +374,8 @@
     if (dataBack) dataBack();   // 前の読みこみを待っているあいだに ほかを選んだときは、新しいほうだけを待つ
     var no = ++waitNo;
     btns = (btns || []).map($).filter(Boolean);
-    var was = btns.map(function (b) { return b.disabled; });
-    btns.forEach(function (b) { b.disabled = true; });
     var from = location.hash, pick = pickKey(), here = function () { return location.hash === from && pick === pickKey(); };
+    waitBtns = btns; waitHere = here; paintWait();
     netMsg('');   // 前の「読み込めませんでした」は けす
     var showT = 0;
     if (refs) {
@@ -370,7 +383,7 @@
       netMsg(K('[手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'), false, here);
     } else showT = setTimeout(function () { if (here()) netMsg(K('[問題:もんだい]を [読:よ]み[込:こ]み[中:ちゅう]…'), false, here); }, 150);
     // 終わったときも、ほかを待つことにしたときも、かならず ここで ボタンと知らせを もどす
-    function back() { dataBack = null; clearTimeout(showT); if (refs) setLoad('start', ''); btns.forEach(function (b, i) { b.disabled = was[i]; }); }
+    function back() { dataBack = null; clearTimeout(showT); if (refs) setLoad('start', ''); waitHere = null; paintWait(); waitBtns = []; }
     // つながったまま 返事が来ないときも、ずっと待たせない（45秒で あきらめる。あとで届けば 次は すぐ使える）
     var limit = new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, 45000); });
     dataBack = back;
@@ -827,6 +840,7 @@
     items.forEach(function (it) { (it.parts || []).forEach(function (p) { need.push(p.ch); }); });
     var wait = ensureRefs(need);
     if (wait) { waitData(wait, function () { startTest(mode, grade, chars); }, ['gStart', 'hReviewBtn', 'wTest', 'rAgain'], '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…（[初:はじ]めてのときは [少:すこ]し [時間:じかん]が かかります）'); return; }
+    stopWait();
     quitArmed = false; $('tQuit').textContent = K('やめる');   // 前のテストの「本当に やめる？」を持ちこさない
     session = { id: 's' + Date.now(), at: Date.now(), mode: mode, grade: grade, idx: 0, kind: kind, items: items };
     if (!pad) pad = new window.PopKanjiPad($('tPad'), { onChange: function (n) {
@@ -1388,9 +1402,11 @@
   $('dStart').onclick = function () { startDrill(chooseForGrade(dPickGrade, dPickN)); };
   function startDrill(chars, opt) {
     var qwait = needChars(chars);
-    if (qwait) { waitData(qwait, function () { startDrill(chars, opt); }, ['dStart', 'tPractice', 'qdDrill']); return; }
+    if (qwait) { waitData(qwait, function () { startDrill(chars, opt); }, ['dStart', 'tPractice', 'qdPractice']); return; }
     var wait = ensureRefs(chars);
-    if (wait) { waitData(wait, function () { startDrill(chars, opt); }, ['dStart', 'tPractice', 'qdDrill'], '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'); return; }
+    if (wait) { waitData(wait, function () { startDrill(chars, opt); }, ['dStart', 'tPractice', 'qdPractice'], '[漢字:かんじ]の [手本:てほん]を [読:よ]み[込:こ]み[中:ちゅう]…'); return; }
+    stopWait();
+    if (opt && opt.quiz) quiz = null;
     useCandidates(chars);
     drill = { items: chars.map(function (ch) { return { ch: ch, done: false, misses: 0, step: 0, count: 0, peek: false }; }), idx: 0, back: opt && opt.back, word: opt && opt.word };
     $('dQuit').textContent = drill.back ? K('テストに [戻:もど]る') : K('やめる');
@@ -1675,6 +1691,7 @@
   function startQuiz() {
     var qwait = needGrade(qPickGrade);
     if (qwait) { waitData(qwait, startQuiz, ['qStart']); return; }
+    stopWait();
     var items = makeQuiz(qPickGrade, qPickN);
     if (!items.length) { $('qNote').textContent = K('この [級:きゅう]では [問題:もんだい]を [作:つく]れませんでした'); return; }
     $('qNote').textContent = '';
@@ -1740,7 +1757,7 @@
     $('qdPractice').disabled = !bad.length;
     $('qdPractice').onclick = function () {
       var list = bad.map(function (x) { return x.ch; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
-      quiz = null; startDrill(list);
+      startDrill(list, { quiz: true });
     };
   }
 
