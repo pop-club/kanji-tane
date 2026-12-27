@@ -878,7 +878,7 @@
     var it = cur(), n = session.items.length, k = KANJI[it.ch];
     answered = false; pending = null; practicing = false; practiceBusy = false;
     pad.setGuide(null); pad.setInk(null); $('tPad').classList.remove('ok', 'ng');
-    $('tFb').classList.remove('practicing'); document.body.classList.remove('practicing', 'retrying');
+    $('tFb').classList.remove('practicing'); document.body.classList.remove('practicing', 'retrying', 'answered');
     $('tNum').textContent = (session.idx + 1) + ' / ' + n;
     $('tProg').style.width = (100 * session.idx / n) + '%';
     $('tLabel').textContent = it.again ? K('もう[一度:いちど]：さっき [間違:まちが]えた [漢字:かんじ]だよ') :
@@ -934,7 +934,15 @@
       if (b > vh - 8) window.scrollBy(0, Math.ceil(b - vh + 8));
     }
   }
-  window.addEventListener('resize', function () { if (session) fitPad(); });
+  // 判定（せいかい！など）が 画面の下に かくれるときは、問題文より上に出す（スマホの横向き）
+  function placeVerdict() {
+    var col = $('tFb').parentNode, v = $('tFb').querySelector('.head');
+    col.classList.remove('fbfirst');
+    if (!v || $('tFb').hidden || !window.matchMedia('(max-height: 560px) and (orientation: landscape)').matches) return;
+    var vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    if (v.getBoundingClientRect().bottom + window.scrollY > vh - 24) col.classList.add('fbfirst');   // 24: 画面の下のバーのぶん
+  }
+  window.addEventListener('resize', function () { if (session) { fitPad(); placeVerdict(); } });
   function infoDl(ch) {
     var k = KANJI[ch];
     var yomi = [].concat(k.on, k.kun).filter(Boolean).join('・') || '—';
@@ -957,6 +965,7 @@
       '<div class="rmsg" id="tRmsg" aria-live="polite" hidden></div></div>' +
       (order ? '<div class="orderpop" id="tOrderPop" role="dialog" aria-modal="true" aria-label="' + esc(K('[書:か]き[順:じゅん]')) + '" hidden></div>' : '');
     $('tFb').innerHTML = html; $('tFb').hidden = false;
+    placeVerdict();
     if (order) $('tOrderBtn').onclick = function () { showOrderPop(it, order); };
     setTimeout(fitPad, 0);
     // 間違えたときの練習は、練習モードと同じ画面（大きな書く枠）で1字だけ。終わったらテストに戻る
@@ -1124,8 +1133,9 @@
     $('tControls').hidden = true; $('tSkip').hidden = true; $('tNextRow').hidden = false; $('tWordNav').hidden = true;
     $('tQ').innerHTML = renderQ(it.parts ? it.mq : it.q, result === 'correct' ? 'answer' : 'wrong');
     $('tNext').focus({ preventScroll: true });
+    document.body.classList.add('answered');
     updateAnswerBtn();
-    fitPad();
+    fitPad(); placeVerdict();
   }
   // まちがえた字の練習：お手本をうすく出して、なぞって書く。記録（まちがい）は変えない
   var practiceOk = 0, practiceBusy = false;
