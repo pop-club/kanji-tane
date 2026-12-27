@@ -197,8 +197,17 @@
     return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.body.appendChild(s); });
   }
   // 読んだのに 中身がちがうとき（案内ページなど。ブラウザが覚えていることもある）は、その場で もう一度だけ取りなおす
+  // used: 読めたデータ。Service Worker が動きだす前に読んだものは とっておかれていないので、動きだしたときに 知らせて とっておいてもらう
+  var used = [], swc = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+  function tellUsed(files) { if (APP_VER && swc && swc.controller && files.length) swc.controller.postMessage({ type: 'used', version: APP_VER, files: files }); }
+  if (swc) swc.addEventListener('controllerchange', function () { tellUsed(used); });
   function loadData(src, has) {
-    return loadScript(src).then(function () { return has() ? null : loadScript(src); }).then(function () { if (!has()) throw new Error('no data'); });
+    var by = swc && swc.controller;
+    return loadScript(src).then(function () { return has() ? null : loadScript(src); }).then(function () {
+      if (!has()) throw new Error('no data');
+      used.push(src);
+      if (swc && swc.controller !== by) tellUsed([src]);
+    });
   }
   // 読みかけのファイルを おぼえておき、もう一度 頼まれたら 続きを待つ。長く届かないときだけ 新しく読みなおす。
   // おそい回線で 同じファイルを何本も読まないように、読みなおすまでの間は 3分 → 6分 → 12分 と のばす。前の分が先に届いたら それを使う
