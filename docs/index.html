@@ -283,10 +283,28 @@ body.dlg-open { overflow: hidden; }
   .wordnav { flex-direction: column; align-items: stretch; gap: 4px; }
   .wordnav .btn { min-height: 40px; font-size: .8rem; padding: 0 6px; }
   .wordnav .wn { font-size: .76rem; text-align: center; }
-  .choices { grid-template-columns: repeat(4, 1fr); }
-  .choices .choice .rd { font-size: 1.1rem; }
-  #v-quizrun .qcard { min-height: 0; }
+  #v-quizrun .choices { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  #v-quizrun .choices .choice { min-height: 60px; padding: 4px; }
+  #v-quizrun .choices .choice .rd { font-size: 1.1rem; }
+  #v-quizrun .qcard { min-height: 0; padding: 8px 14px; }
+  /* 答えと「次へ」を 横に並べて、スクロールしなくても押せるようにする */
+  #v-quizrun:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 8px; align-items: center; }
+  #v-quizrun > * { grid-column: 1 / -1; margin: 0; }
+  #v-quizrun > #qFb { grid-column: 1; padding: 6px 12px; }
+  #v-quizrun > #qNextRow { grid-column: 2; }
+  #v-quizrun #qNextRow .btn { width: 100%; padding: 0 6px; }
+  body:has(#v-quizrun:not([hidden])) .top { display: none; }
+  #v-quizrun .testbar .back { min-height: 36px; }
+  #v-quizrun #qFb { gap: 2px; font-size: .92rem; }
+  #v-quizrun #qFb .ans { font-size: 2.2rem; }
+  #v-quizrun #qFb .verdict { font-size: 1.05rem; }
+  /* せまい横向きでも、文が 書く枠の下に かくれないように 折り返す */
+  #v-test .qtext { font-size: clamp(1.2rem, 3.8vw, 2rem); }
+  #v-test .qtext .qw { flex-wrap: wrap; }
+  #v-test .qtext .qk:not(.mb) { white-space: normal; }
+  #v-test .fb .practice { white-space: normal; font-size: .95rem; line-height: 1.3; }
 }
+@media (max-height: 340px) and (orientation: landscape) { #v-test .controls .btn { min-height: 42px; } }
 .skip { align-self: center; background: var(--surface); border: 2px solid var(--line); border-radius: 12px; padding: 0 18px; color: var(--ink); font-weight: 700; min-height: 44px; cursor: pointer; }
 .skip:active { transform: translateY(1px); }
 /* 小さめのスマホ：書き直しの知らせが出ても、ボタンが 画面の下に 出ないようにする */
@@ -904,7 +922,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
         <li>1回開くと、アプリのファイル（問題・手本）をこの端末にとっておき、次からは通信がなくても使えます（漢検の級の問題と中学からの手本は、使ったことのあるものだけ）。ホーム画面に追加することもできます。</li>
       </ul>
       <h2>バージョン</h2>
-      <p>いまの バージョン：<b id="aVer">2026.12.27-0817</b></p>
+      <p>いまの バージョン：<b id="aVer">2026.12.27-1003</b></p>
       <p>サイトを 新しくしたのに 前のままのときは、このボタンを おしてください。学習の記録は 消えません。</p>
       <button class="btn small" id="aUpdate" style="align-self:flex-start">あたらしい バージョンを よみこむ</button>
       <p class="msg" id="aUpMsg" aria-live="polite"></p>
@@ -941,12 +959,12 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </footer>
 </div>
 
-<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.27-0817"></script>
-<script src="js/joyo.js?v=2026.12.27-0817"></script>
-<script src="js/recognizer.js?v=2026.12.27-0817"></script>
-<script src="js/store.js?v=2026.12.27-0817"></script>
-<script src="js/pad.js?v=2026.12.27-0817"></script>
-<script src="js/stroke-counts.js?v=2026.12.27-0817"></script>
+<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.27-1003"></script>
+<script src="js/joyo.js?v=2026.12.27-1003"></script>
+<script src="js/recognizer.js?v=2026.12.27-1003"></script>
+<script src="js/store.js?v=2026.12.27-1003"></script>
+<script src="js/pad.js?v=2026.12.27-1003"></script>
+<script src="js/stroke-counts.js?v=2026.12.27-1003"></script>
 <!-- 育ち具合を大きく見る -->
 <div class="pdlg" id="plantDlg" hidden>
   <div class="pbox" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
@@ -955,7 +973,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </div>
 </div>
 
-<script src="js/grades.js?v=2026.12.27-0817"></script>
-<script src="js/app.js?v=2026.12.27-0817"></script>
+<script src="js/grades.js?v=2026.12.27-1003"></script>
+<script src="js/app.js?v=2026.12.27-1003"></script>
 </body>
 </html>
