@@ -200,12 +200,16 @@
   // used: 読めたデータ。Service Worker が動きだす前に読んだものは とっておかれていないので、動きだしたときに 知らせて とっておいてもらう
   var used = [], swc = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
   function tellUsed(files) { if (APP_VER && swc && swc.controller && files.length) swc.controller.postMessage({ type: 'used', version: APP_VER, files: files }); }
+  // すぐ閉じたり 読みこみ直したりしても とっておけるように、使ったファイルの名前を 端末におぼえておき、次に開いたときにも知らせる（版が変わったら 忘れる）
+  var USED_KEY = 'kt-used';
+  try { var u0 = JSON.parse(localStorage.getItem(USED_KEY) || 'null'); if (u0 && u0.v === APP_VER && Array.isArray(u0.files)) used = u0.files; } catch (e) {}
   if (swc) swc.addEventListener('controllerchange', function () { tellUsed(used); });
+  setTimeout(function () { tellUsed(used); }, 3000);
   function loadData(src, has) {
     var by = swc && swc.controller;
     return loadScript(src).then(function () { return has() ? null : loadScript(src); }).then(function () {
       if (!has()) throw new Error('no data');
-      used.push(src);
+      if (used.indexOf(src) < 0) { used.push(src); try { localStorage.setItem(USED_KEY, JSON.stringify({ v: APP_VER, files: used })); } catch (e) {} }
       if (swc && swc.controller !== by) tellUsed([src]);
     });
   }

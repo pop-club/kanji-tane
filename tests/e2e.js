@@ -998,12 +998,25 @@ async function main() {
       const u = new URL('q/11.js?v=' + v, location.href).href; await old.put(u, await now.match(u) || await fetch(u)); await old.put(new URL('q/12.js?v=old', location.href).href, new Response('x', { headers: { 'Content-Type': 'text/javascript' } }));
       await new Promise((r) => setTimeout(r, 500));   // Service Worker が とっておき終わるのを待ってから消す
       await now.delete(u);
+      const s = new URL('js/pad.js?v=' + v, location.href).href; await old.put(s, await fetch(s));
       const reg = await navigator.serviceWorker.ready; await reg.unregister(); return u;
     });
     await page.close(); await page2.close(); const page3 = await context.newPage(); await page3.goto(base);
     const ok = await until(page3, (u) => u.includes('kt-run-') && !u.includes('kt-run-old') && u.includes(moved) && !/=old$/m.test(u));
     check('更新で 古い保存を消すとき、この版で読んだ級は 新しい保存に移す', ok, String(ok));
+    // 更新で移すとき、本体のファイルを 二重に入れない
+    const page4 = await context.newPage(); await page4.goto(base);
+    const list = (await kepts(page4)).trim().split('\n').map((x) => x.split(' ')[1]), twice = list.filter((x, i) => list.indexOf(x) !== i);
+    check('更新のあと、同じファイルを 二重に とっておかない', !twice.length && list.length > 20, twice.length + ' / ' + list.length);
     await context.close();
+    // Service Worker が動きだす前に級を使って すぐ閉じても、次に開いたときに とっておく
+    const c2 = await browser.newContext({ viewport: { width: 1000, height: 900 } }); let p = await c2.newPage(), hold = true;
+    fault = (url, res) => { if (!hold || !/^\/sw\.js/.test(url)) return false; res.writeHead(503); res.end(); return true; };
+    await p.goto(base); await p.click('#modeSw button[data-m=kanken]'); await p.waitForFunction(() => !document.querySelector('#loadstate').textContent, null, { timeout: 60000 });
+    await p.goto(base + '#grade'); await p.click('#gList .grade[data-g="11"]'); await p.click('#gStart'); await p.waitForSelector('#v-test:not([hidden])', { timeout: 60000 });
+    const n0 = await kepts(p); await p.close(); hold = false; p = await c2.newPage(); await p.goto(base);
+    check('級を使って すぐ閉じても、次に開いたときに とっておく', !/kvg-refs-11/.test(n0) && await until(p, (u) => /q\/11\.js/.test(u) && /kvg-refs-11\.js/.test(u)), n0.slice(0, 80));
+    fault = null; await c2.close();
   }
 
   console.log('待ちが残っていても ボタンは押せる');
