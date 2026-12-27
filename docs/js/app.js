@@ -934,15 +934,29 @@
       if (b > vh - 8) window.scrollBy(0, Math.ceil(b - vh + 8));
     }
   }
-  // 判定（せいかい！など）が 画面の下に かくれるときは、問題文より上に出す（スマホの横向き）
+  // 判定（せいかい！など）が 画面の下に かくれるときは、問題文より上に出す（スマホの横向き）。
+  // 書き直しのときは 問題文を見ながら書くので、入れかえずに、知らせが見えるところまで 少しだけ動かす
   function placeVerdict() {
     var col = $('tFb').parentNode, v = $('tFb').querySelector('.head');
     col.classList.remove('fbfirst');
     if (!v || $('tFb').hidden || !window.matchMedia('(max-height: 560px) and (orientation: landscape)').matches) return;
     var vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    if (!answered) {
+      var over = v.getBoundingClientRect().bottom - vh + 4;
+      if (over > 0) window.scrollBy(0, Math.ceil(over));
+      return;
+    }
     if (v.getBoundingClientRect().bottom + window.scrollY > vh - 24) col.classList.add('fbfirst');   // 24: 画面の下のバーのぶん
+    window.scrollTo(0, 0);   // 下へ動かしてから答えたときも、判定が見えるように
   }
-  window.addEventListener('resize', function () { if (session) { fitPad(); placeVerdict(); } });
+  var lastW = window.innerWidth;
+  window.addEventListener('resize', function () {
+    if (session) {
+      fitPad();
+      if (window.innerWidth !== lastW) placeVerdict();   // 向きを変えたとき。Safari のバーの出入り（高さだけ変わる）では、読んでいる所を動かさない
+    }
+    lastW = window.innerWidth;
+  });
   function infoDl(ch) {
     var k = KANJI[ch];
     var yomi = [].concat(k.on, k.kun).filter(Boolean).join('・') || '—';
