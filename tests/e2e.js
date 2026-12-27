@@ -1070,6 +1070,33 @@ async function main() {
     check('縦 320x640 の読みの問題:「次へ」が 画面に収まる', worst > -999 && worst <= 0, String(worst));
     await page.context().close();
   })()]);
+
+  console.log('横向きの判定の見え方');
+  // スマホの横向き（Safari のバーが出て さらに低いときも）: 「せいかい！」などの判定が 画面の下に かくれない
+  await Promise.all([[844, 390], [844, 340], [667, 375], [667, 331], [568, 320]].map(async ([w, h]) => {
+    const seen = (page) => page.evaluate(() => { const r = (document.querySelector('#tFb .ans') || document.querySelector('#tFb .verdict')).getBoundingClientRect(), v = document.querySelector('#tFb .verdict').getBoundingClientRect(); return [Math.round(Math.max(r.bottom, v.bottom) - innerHeight), Math.round(Math.min(r.top, v.top)), scrollY]; });
+    const res = {};
+    for (const mode of ['sho', 'kanken']) {
+      const page = await open(mode); await page.setViewportSize({ width: w, height: h });
+      await page.goto(base + '#grade');
+      if (mode === 'kanken') { await page.click('#gKind button[data-kind=word]'); await page.click('#gList .grade[data-g="7"]'); }
+      await page.click('#gStart'); await ready(page, '#tPad', '#v-test:not([hidden])');
+      const put = (k, v) => { if (!res[k] || v[0] > res[k][0]) res[k] = v; };
+      if (mode === 'sho') {
+        for (let i = 0; i < 4; i++) {   // 正解
+          const st = await strokesOf(page, await targetChar(page));
+          if (i === 0 && st.length > 1) { await write(page, '#tPad', st.slice(1)); await page.click('#tAnswer'); await page.waitForTimeout(150); if (await page.locator('#tFb .fb.retry').count()) put('書き直し', await seen(page)); await page.click('#tClear').catch(() => {}); }
+          await write(page, '#tPad', st); await page.click('#tAnswer'); await page.waitForSelector('#tFb .fb.correct', { timeout: 5000 }).catch(() => {});
+          if (await page.locator('#tFb .fb.correct').count()) put('正解', await seen(page));
+          await page.click('#tNext');
+        }
+      }
+      for (let i = 0; i < 5; i++) { await page.click('#tSkip'); put(mode + ' わからない', await seen(page)); await page.click('#tNext'); }
+      await page.context().close();
+    }
+    const ks = Object.keys(res);
+    check(`横向き ${w}x${h}: 判定が 画面の中に見える`, res['正解'] && ks.length >= 3 && ks.every((k) => res[k][0] <= 0 && res[k][1] >= 0), JSON.stringify(res));
+  }));
 }
 
 main()
