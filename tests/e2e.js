@@ -29,8 +29,8 @@ function check(name, ok, detail) {
   console.log((ok ? '  ok   ' : '  FAIL ') + name + (ok ? '' : '  → ' + detail));
 }
 
-async function open(mode) {
-  const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+async function open(mode, more) {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 900 }, ...more });
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
@@ -525,14 +525,14 @@ async function main() {
 
   console.log('手本が 時間切れ・失敗のとき');
   {
-    // 60秒の時間切れを 1.5秒に、10秒ごとの試しなおしを 1秒に 縮める
+    // 60秒の時間切れを 10秒に、10秒ごとの試しなおしを 1秒に 縮める（短すぎると、混んだ機械では 手本が届く前に 時間切れになる）
     const quick = async (mode, file, handler) => {
-      const page = await open(mode);
+      const page = await open(mode, { serviceWorkers: 'block' });
       await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Network.enable'); await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
       await cdp.send('Network.setBypassServiceWorker', { bypass: true });
-      await page.addInitScript(() => { const s = window.setTimeout; window.setTimeout = (f, t, ...a) => s(f, t === 60000 ? 4000 : t === 15000 || t === 10000 ? 1000 : t, ...a); });
+      await page.addInitScript(() => { const s = window.setTimeout; window.setTimeout = (f, t, ...a) => s(f, t === 60000 ? 10000 : t === 15000 || t === 10000 ? 1000 : t, ...a); });
       await page.context().route(file, handler);
       await page.goto(base + '?quick#grade', { waitUntil: 'commit' });
       return page;
@@ -753,7 +753,8 @@ async function main() {
   }
   await Promise.all([(async () => {
     // 1. とてもおそい回線: 3分 → 6分 と間をのばし、同じファイルを 何本も読まない。前の分が届いたら それで始める
-    const page = await open('sho');
+    // （要求の数を数えるので、とっておくための通信をする Service Worker は止める）
+    const page = await open('sho', { serviceWorkers: 'block' });
     await page.addInitScript(() => { const s = window.setTimeout, n = Date.now.bind(Date); window.__skip = 0; Date.now = () => n() + window.__skip; window.setTimeout = (f, t, ...a) => s(f, t === 45000 ? 300 : t, ...a); });
     let n = 0, go; const gate = new Promise((r) => { go = r; });
     await page.context().route(/\/q\/12\.js/, async (r) => { n++; if (n === 1) { await gate; r.continue(); } });
@@ -761,7 +762,7 @@ async function main() {
     await page.goto(base + '?slow#grade'); await page.click('#gList .grade[data-g="12"]');
     const seen = [];
     for (let i = 0; i < 9; i++) { await page.click('#gStart'); await page.waitForTimeout(500); seen.push(n); await page.evaluate(() => { window.__skip += 100000; }); }
-    go(); await page.waitForTimeout(1000);
+    go(); await page.waitForFunction(() => (window.POPKANJI_QUESTIONS || {})[12], null, { timeout: 60000 }); await page.waitForTimeout(300);
     if (await page.locator('#v-test').isHidden()) await page.click('#gStart').catch(() => {});
     await page.waitForSelector('#v-test:not([hidden])', { timeout: 60000 });
     check('おそい回線: 15分で 読みなおしは3本まで、前の分が届いたら始まる', n <= 3 && seen[1] === 1 && n >= 2, seen.join());
@@ -879,6 +880,130 @@ async function main() {
     check('熟語テスト: 2字以上の問題が出る', +n >= 2, String(n));
     check('熟語テスト: 画面のエラーなし', !page.errors.length, page.errors.join());
     await page.context().close();
+  }
+
+  console.log('待っているあいだに 移ったとき・横向きの読みの問題');
+  await Promise.all([(async () => {
+    // 準1級の手本を待つあいだに 4級で始める → 準1級が届いたあと、知らせが残らない（練習も同じ）
+    for (const v of ['grade', 'drill']) {
+      const page = await open('kanken'), list = v === 'grade' ? '#gList' : '#dList', start = v === 'grade' ? '#gStart' : '#dStart', run = v === 'grade' ? '#v-test' : '#v-drillrun';
+      await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+      let go; const gate = new Promise((r) => { go = r; });
+      await page.context().route(/kvg-refs-11\.js/, async (r) => { await gate; r.continue(); });
+      await page.goto(base + '#' + v); await page.click(list + ' .grade[data-g="11"]'); await page.click(start);
+      await page.waitForFunction(() => /手本/.test(document.querySelector('#loadstate').textContent));
+      await page.click(list + ' .grade[data-g="7"]'); await page.click(start); await page.waitForSelector(run + ':not([hidden])', { timeout: 60000 });
+      go(); await page.waitForFunction(() => window.POPKANJI_KVG_REFS_11, null, { timeout: 60000 }); await page.waitForTimeout(500);
+      const kept = await page.locator(run).isVisible();
+      await page.goto(base + '#' + v); await page.click(list + ' .grade[data-g="11"]'); await page.waitForTimeout(200);
+      const s = await page.evaluate(() => document.querySelector('#loadstate').textContent);
+      check(`${v}: ほかの級で始めたあと 手本が届いても、知らせが残らない`, kept && !s, JSON.stringify([kept, s]));
+      await page.context().close();
+    }
+  })(), (async () => {
+    // 1級の問題データを待つあいだに 準1級で 手本を待つ → テストの後「もう一度テスト」が押せる
+    const page = await open('kanken');
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    await page.goto(base + '#quiz'); await page.click('#qList .grade[data-g="11"]'); await page.click('#qStart'); await page.waitForSelector('#v-quizrun:not([hidden])', { timeout: 60000 });
+    await page.click('#qQuit');
+    const go = {}, gate = {}; for (const k of ['q', 'r']) gate[k] = new Promise((r) => { go[k] = r; });
+    await page.context().route(/q\/12\.js/, async (r) => { await gate.q; r.continue(); });
+    await page.context().route(/kvg-refs-11\.js/, async (r) => { await gate.r; r.continue(); });
+    await page.goto(base + '#grade'); await page.click('#gList .grade[data-g="12"]'); await page.click('#gStart'); await page.waitForTimeout(300);
+    await page.click('#gList .grade[data-g="11"]'); await page.click('#gStart'); await page.waitForTimeout(300);
+    go.r(); await page.waitForSelector('#v-test:not([hidden])', { timeout: 60000 }); go.q(); await page.waitForTimeout(500);
+    await page.click('#tSkip'); await page.click('#tNext'); await page.click('#tQuit'); await page.click('#tQuit').catch(() => {});
+    await page.waitForSelector('#v-result:not([hidden])');
+    check('続けて別の級を選んだあとも「もう一度テスト」が押せる', !(await page.locator('#rAgain').isDisabled()), 'disabled');
+    await page.context().close();
+  })(), (async () => {
+    // 読みの問題: 級を変えたら 知らせが消え、勝手に始まらない
+    const page = await open('kanken');
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    let go; const gate = new Promise((r) => { go = r; });
+    await page.context().route(/q\/11\.js/, async (r) => { await gate; r.continue(); });
+    await page.goto(base + '#quiz'); await page.click('#qList .grade[data-g="11"]'); await page.click('#qStart');
+    await page.waitForFunction(() => !document.querySelector('#netMsg').hidden);
+    await page.click('#qList .grade[data-g="7"]');
+    const gone = await page.locator('#netMsg').isHidden();
+    go(); await page.waitForFunction(() => (window.POPKANJI_QUESTIONS || {})[11], null, { timeout: 60000 }); await page.waitForTimeout(500);
+    check('読みの問題: 級を変えたら 知らせが消え、勝手に始まらない', gone && await page.locator('#v-quizrun').isHidden(), String(gone));
+    await page.context().close();
+  })(), (async () => {
+    // 練習を待つあいだに 次の問題へ → 勝手に練習へ移らない。1字／熟語の切りかえでも ボタンがもどる
+    const page = await open('kanken');
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    let go; const gate = new Promise((r) => { go = r; });
+    await page.context().route(/kvg-refs-11\.js/, async (r) => { await gate; r.continue(); });
+    await page.goto(base + '#grade'); await page.click('#gKind button[data-kind=single]'); await page.click('#gList .grade[data-g="11"]'); await page.click('#gStart');
+    await page.waitForFunction(() => document.querySelector('#gStart').disabled && !document.querySelector('#netMsg').hidden);
+    await page.click('#gKind button[data-kind=word]');
+    const s = await page.evaluate(() => [document.querySelector('#gStart').disabled, document.querySelector('#netMsg').hidden]);
+    check('1字／熟語を切りかえたら 知らせが消え、始めるボタンが押せる', s.join() === 'false,true', s.join());
+    go(); await page.context().close();
+  })(), (async () => {
+    const page = await open('kanken', { serviceWorkers: 'block' });
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    let go, n = 0; const gate = new Promise((r) => { go = r; });
+    // 4級の熟語で、となりの字の級の問題データが まだ無いものを探す
+    await page.goto(base + '#grade'); await page.click('#gKind button[data-kind=word]'); await page.click('#gList .grade[data-g="7"]'); await page.click('#gStart'); await ready(page, '#tPad', '#v-test:not([hidden])');
+    await page.context().route(/q\/\d+\.js/, async (r) => { n++; await gate; r.continue(); });
+    let hit = false;
+    for (let i = 0; i < 9 && !hit; i++) {
+      await page.click('#tSkip');
+      if (await page.locator('#tPractice').count()) { await page.click('#tPractice'); await page.waitForTimeout(150); hit = n > 0; }
+      if (!hit && await page.locator('#v-drillrun').isVisible()) { await page.click('#dQuit'); await page.waitForSelector('#v-test:not([hidden])'); }
+      if (!await page.locator('#tNext').isVisible()) break;
+      await page.click('#tNext');
+    }
+    const num = await page.locator('#tNum').innerText(); go(); await page.waitForTimeout(1500);
+    check('練習を待つあいだに 次の問題へ進んだら、勝手に練習へ移らない', hit && await page.locator('#v-test').isVisible() && await page.locator('#tNum').innerText() === num, JSON.stringify([hit, n, num]));
+    await page.context().close();
+  })(), (async () => {
+    for (const [w, h] of [[844, 390], [667, 375], [568, 320]]) {
+      const page = await open('sho'); await page.setViewportSize({ width: w, height: h });
+      await page.goto(base + '#quiz'); await page.click('#qStart'); await page.waitForSelector('#v-quizrun:not([hidden])', { timeout: 60000 });
+      const bottom = (sel) => page.evaluate((q) => Math.round(Math.max(...[...document.querySelectorAll(q)].map((x) => x.getBoundingClientRect().bottom)) - innerHeight), sel);
+      const a = await bottom('#qChoices .choice'); let b = null;
+      for (let i = 0; i < 9 && b === null; i++) { await page.click('#qChoices .choice >> nth=0'); if (await page.locator('.choice.bad').count()) b = await bottom('#qNext'); else await page.waitForTimeout(1100); }
+      check(`横向き ${w}x${h} の読みの問題: 選択肢と「つぎへ」が 画面に収まる`, a <= 0 && b !== null && b <= 0, a + ',' + b);
+      await page.context().close();
+    }
+  })()]);
+
+  console.log('使った級は オフラインでも');
+  {   // はじめて開いて、Service Worker が動きだす前に使った級も とっておく
+    const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+    const page = await context.newPage();
+    let go; const gate = new Promise((r) => { go = r; });
+    fault = (url, res) => { if (!/^\/sw\.js/.test(url)) return false; gate.then(() => { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(fs.readFileSync(path.join(site, 'sw.js'))); }); return true; };
+    await page.goto(base); await page.click('#modeSw button[data-m=kanken]');
+    const use = async (g) => { await page.goto(base + '#grade'); await page.click(`#gList .grade[data-g="${g}"]`); await page.click('#gStart'); await ready(page, '#tPad', '#v-test:not([hidden])'); await page.click('#tQuit'); await page.click('#tQuit').catch(() => {}); };
+    const kepts = (p) => p.evaluate(async () => { let u = ''; for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) u += k + ' ' + r.url + '\n'; return u; });
+    const until = async (p, test) => { for (let i = 0; i < 40; i++) { if (test(await kepts(p))) return true; await p.waitForTimeout(250); } return false; };
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent, null, { timeout: 60000 });
+    await use(11); go();
+    await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 60000 });
+    const kept = await until(page, (u) => /q\/11\.js/.test(u) && /kvg-refs-11\.js/.test(u)); fault = null;
+    await context.setOffline(true);
+    fault = (url, res) => { res.destroy(); return true; };
+    await page.reload(); await page.waitForFunction(() => window.PopKanjiStore && !document.querySelector('#loadstate').textContent, null, { timeout: 60000 });
+    const off = await use(11).then(() => true, (e) => String(e).slice(0, 120));
+    check('はじめて開いてすぐ使った級も、オフラインで始められる', kept && off === true, kept + ' ' + off);
+    fault = null; await context.setOffline(false);
+    // 新しい版に入れかわる間に 読んだものも 消さない
+    const page2 = await context.newPage(); await page2.goto(base); 
+    const moved = await page2.evaluate(async () => {
+      const v = document.querySelector('script[src*="app.js"]').src.split('?v=')[1], now = await caches.open('kt-run-' + v), old = await caches.open('kt-run-old');
+      const u = new URL('q/11.js?v=' + v, location.href).href; await old.put(u, await now.match(u) || await fetch(u)); await old.put(new URL('q/12.js?v=old', location.href).href, new Response('x', { headers: { 'Content-Type': 'text/javascript' } }));
+      await new Promise((r) => setTimeout(r, 500));   // Service Worker が とっておき終わるのを待ってから消す
+      await now.delete(u);
+      const reg = await navigator.serviceWorker.ready; await reg.unregister(); return u;
+    });
+    await page.close(); await page2.close(); const page3 = await context.newPage(); await page3.goto(base);
+    const ok = await until(page3, (u) => u.includes('kt-run-') && !u.includes('kt-run-old') && u.includes(moved) && !/=old$/m.test(u));
+    check('更新で 古い保存を消すとき、この版で読んだ級は 新しい保存に移す', ok, String(ok));
+    await context.close();
   }
 }
 
