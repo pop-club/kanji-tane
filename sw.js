@@ -66,7 +66,9 @@ function moveRun(name) {
   return Promise.all([caches.open(name), caches.open(RUN)]).then(function (cs) {
     return cs[0].keys().then(function (reqs) {
       return Promise.all(reqs.filter(function (q) { return q.url.slice(-V.length) === V; }).map(function (q) {
-        return cs[0].match(q).then(function (r) { return good(q.url, r).then(function (ok) { return ok ? cs[1].put(q, r) : null; }); });
+        return fromCache(q).then(function (hit) {   // 本体のファイルは もう とっておいてあるので、二重に入れない
+          return hit ? null : cs[0].match(q).then(function (r) { return good(q.url, r).then(function (ok) { return ok ? cs[1].put(q, r) : null; }); });
+        });
       }));
     });
   });

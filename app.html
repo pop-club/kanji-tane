@@ -90,7 +90,8 @@ h2 { font-size: 1.15rem; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.sky { background: var(--sky); border-color: var(--sky); color: #fff; }
 .btn.small { min-height: 44px; font-size: .92rem; padding: 0 16px; }
-.btn:disabled { opacity: .45; cursor: default; }
+.btn:disabled, .btn[data-wait] { opacity: .45; cursor: default; }
+.btn[data-wait] { pointer-events: none; }   /* 読みこみを待っているあいだ（js の paintWait） */
 #hReviewBtn:disabled { opacity: 1; background: var(--surface); border-color: var(--line); color: var(--muted); }
 .btn:focus-visible, .back:focus-visible, .grade:focus-visible, .chipk:focus-visible, .tab:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
@@ -354,6 +355,7 @@ body.practicing #tNextRow { position: static; }
 /* 読みの問題 */
 .big-actions a.btn.quizbtn { text-decoration: none; background: var(--sky); border-color: var(--sky); color: #fff; box-shadow: 0 4px 0 color-mix(in srgb, var(--sky) 60%, #000); }
 .big-actions a.btn.quizbtn:active { transform: translateY(2px); box-shadow: 0 2px 0 color-mix(in srgb, var(--sky) 60%, #000); }
+@media (max-width: 600px) { #qNextRow { position: sticky; bottom: max(8px, env(safe-area-inset-bottom, 0px)); z-index: 5; } #qNextRow .btn { box-shadow: 0 6px 20px rgba(20, 40, 60, .18); } }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .choices .choice { border: 3px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 8px; cursor: pointer; display: grid; place-items: center; min-height: 72px; }
 .choices .choice .rd { font-size: clamp(1.3rem, 6vw, 1.8rem); font-weight: 700; }
@@ -471,6 +473,16 @@ body.practicing #tNextRow { position: static; }
   .dnav { flex-direction: row !important; flex-wrap: wrap; }
   .dnav .wn { display: none; }
   .dnav .btn { flex: 1 1 0; min-height: 38px; font-size: .72rem; padding: 0 4px; }
+}
+/* とくに せまい横向きの練習: 読み・言葉を お手本の下に出して、字が1つずつ縦に並ばないようにする */
+@media (max-height: 560px) and (max-width: 740px) and (orientation: landscape) {
+  .dcard { gap: 6px 8px; padding: 8px; }
+  .dmodel .order, .dmodel .hidden-ch { width: 64px; grid-row: auto; font-size: 2rem; }
+  .dmodel .replay { order: 1; align-self: center; min-width: 0; white-space: normal; line-height: 1.2; padding: 4px 8px; }
+  .dcard > .dinfo { grid-column: 1 / -1; font-size: .8rem; }
+  .dinfo .qline { font-size: .95rem; }
+  .dinfo .qline .qw { flex-wrap: wrap; }
+  .dinfo .qline .qk { white-space: normal; }
 }
 .fb .misjudge { background: none; border: none; color: var(--muted); text-decoration: underline; font-size: .85rem; cursor: pointer; padding: 0; align-self: flex-start; min-height: 36px; }
 .fb .misjudge:disabled { cursor: wait; text-decoration: none; opacity: .7; }
