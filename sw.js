@@ -60,9 +60,31 @@ self.addEventListener('install', function (e) {
   }));
 });
 
+// 更新のとちゅうは、新しいページが読んだファイルを 古い Service Worker が 古いキャッシュに入れている。消す前に この版のものだけ 移す
+function moveRun(name) {
+  if (!/^kt-run-/.test(name)) return Promise.resolve();
+  return Promise.all([caches.open(name), caches.open(RUN)]).then(function (cs) {
+    return cs[0].keys().then(function (reqs) {
+      return Promise.all(reqs.filter(function (q) { return q.url.slice(-V.length) === V; }).map(function (q) {
+        return cs[0].match(q).then(function (r) { return good(q.url, r).then(function (ok) { return ok ? cs[1].put(q, r) : null; }); });
+      }));
+    });
+  });
+}
+// ページが もう読んだファイルで、まだ とっておいていないものを とっておく（はじめて開いたときは Service Worker が動く前に読んでいる）
+function keepUsed(list) {
+  return Promise.all(list.filter(function (u) { return typeof u === 'string' && SIZES[u]; }).map(function (u) {
+    return fromCache(u + V).then(function (hit) {
+      return hit ? null : caches.open(RUN).then(function (c) { return keep(c, u + V); });
+    }).catch(function () {});
+  }));
+}
+
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return /^kt-/.test(k) && k !== SHELL && k !== RUN; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(keys.filter(function (k) { return /^kt-/.test(k) && k !== SHELL && k !== RUN; }).map(function (k) {
+      return moveRun(k).catch(function () {}).then(function () { return caches.delete(k); });
+    }));
   }).then(function () { return self.clients.claim(); }));
 });
 
@@ -70,6 +92,7 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('message', function (e) {
   var d = e.data || {};
   if (d.type === 'skipWaiting' && (!d.ifVersion || d.ifVersion === VERSION)) self.skipWaiting();
+  if (d.type === 'used' && d.version === VERSION && Array.isArray(d.files)) e.waitUntil(keepUsed(d.files));
   if (d.type === 'version' && e.ports && e.ports[0]) e.ports[0].postMessage(VERSION);
 });
 
