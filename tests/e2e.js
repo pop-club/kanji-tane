@@ -1097,6 +1097,29 @@ async function main() {
     const ks = Object.keys(res);
     check(`横向き ${w}x${h}: 判定が 画面の中に見える`, res['正解'] && ks.length >= 3 && ks.every((k) => res[k][0] <= 0 && res[k][1] >= 0), JSON.stringify(res));
   }));
+
+  console.log('小さい横向き: 丸印・スクロール・書き直し');
+  await Promise.all([[568, 320], [568, 270], [667, 331], [844, 340]].map(async ([w, h]) => {
+    const page = await open('kanken'); await page.setViewportSize({ width: w, height: h });
+    await page.goto(base + '#grade'); await page.click('#gKind button[data-kind=word]'); await page.click('#gList .grade[data-g="7"]'); await page.click('#gStart'); await ready(page, '#tPad', '#v-test:not([hidden])');
+    const box = (sel) => page.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom - innerHeight)]; }, sel);
+    const bad = [];
+    for (let i = 0; i < 8; i++) {   // いちばん下まで動かしてから「わからない」
+      await page.evaluate(() => window.scrollTo(0, 9999)); await page.waitForTimeout(60);
+      await page.evaluate(() => document.querySelector('#tSkip').click()); await page.waitForTimeout(120);
+      const v = await box('#tFb .verdict'); if (v[0] < 0 || v[1] > 0) bad.push(v.join());
+      if (i < 7) await page.click('#tNext');
+    }
+    check(`横向き ${w}x${h}: 下へ動かしてから「分からない」を押しても 判定が見える`, !bad.length, bad.join(' / '));
+    const st = await page.evaluate(() => { const s = document.querySelector('#tStamp'); s.innerHTML = '<span class="mark">◎</span><span class="word">よく かけたね！</span>'; const p = document.querySelector('#tPad').getBoundingClientRect(); return [...s.children].map((e) => { const r = e.getBoundingClientRect(); return Math.round(Math.max(p.top - r.top, r.bottom - p.bottom, p.left - r.left, r.right - p.right)); }); });
+    check(`横向き ${w}x${h}: 丸印と「よく かけたね！」が 枠に収まる`, st.every((x) => x <= 0), st.join());
+    await page.click('#tNext');
+    // 熟語の書き直し: 知らせは出るが、問題文と入れかわらない
+    for (let k = 0; k < 5 && !(await page.locator('#tFb .fb.retry').count()); k++) { const b = await page.locator('#tPad canvas').boundingBox(); await page.mouse.move(b.x + 30, b.y + 40); await page.mouse.down(); await page.mouse.move(b.x + 90, b.y + 90); await page.mouse.up(); await page.click('#tAnswer'); await page.waitForTimeout(150); }
+    const r = await page.evaluate(() => { const f = document.querySelector('#tFb .fb.retry'); return f && [document.querySelector('#tFb').getBoundingClientRect().top > document.querySelector('#tQ').getBoundingClientRect().top, Math.round(document.querySelector('#tFb .verdict').getBoundingClientRect().bottom - innerHeight), Math.round(document.querySelector('#tQ .blank.cur, #tQ .blank').getBoundingClientRect().top)]; });
+    check(`横向き ${w}x${h}: 書き直しの知らせが見え、問題文と 入れかわらない`, r && r[0] && r[1] <= 0 && r[2] >= 0, JSON.stringify(r));
+    await page.context().close();
+  }));
 }
 
 main()

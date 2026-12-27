@@ -267,6 +267,20 @@ body.dlg-open { overflow: hidden; }
 @media (max-height: 560px) and (orientation: landscape) {
   .testgrid { grid-template-columns: minmax(0, 1fr) auto; }
   .writer { width: auto; display: grid; grid-template-columns: max(170px, calc(100vh - 96px)) 124px; align-content: start; gap: 8px; }
+  @supports (height: 100dvh) { .writer { grid-template-columns: max(170px, calc(100dvh - 96px)) 124px; } }   /* Safari のバーが出ているときは、見えている高さに合わせる */
+  /* 判定（せいかい！など）が 画面の下に かくれないように、答えたあとは 案内の文を消して 小さくまとめる。それでも入らなければ 判定を上に出す（js の placeVerdict） */
+  body.answered #tLabel, body.retrying #tLabel { display: none; }
+  #v-test .col { gap: 8px !important; }
+  #v-test .qcard { padding: 8px 14px; gap: 2px; }
+  #v-test .col.fbfirst > #tFb { order: -1; }
+  #tFb .fb { padding: 8px 12px; gap: 4px; }
+  #tFb .fb .head { gap: 10px; flex-wrap: nowrap; }
+  #tFb .fb .ans { font-size: 2.2rem; border-radius: 10px; }
+  #tFb .fb .ans.word { font-size: 1.5rem; }
+  #tFb .fb .verdict { font-size: 1.15rem; line-height: 1.3; }
+  #tFb .fb .head:has(.word) { flex-wrap: wrap; gap: 4px 10px; }
+  .pad .stamp .mark { font-size: min(34vw, 7rem); }
+  .pad .stamp .word { font-size: 1.5rem; }
   .writer > .pad { grid-row: 1 / -1; align-self: start; }
   .writer > :not(.pad) { grid-column: 2; align-self: start; }
   .writer > .basemsg { font-size: .72rem; line-height: 1.35; padding: 5px 7px; }
@@ -306,6 +320,7 @@ body.dlg-open { overflow: hidden; }
   #v-test .fb .practice { white-space: normal; font-size: .95rem; line-height: 1.3; }
 }
 @media (max-height: 340px) and (orientation: landscape) { #v-test .controls .btn { min-height: 42px; } }
+@media (max-height: 560px) and (max-width: 620px) and (orientation: landscape) { #tFb .fb .head { flex-wrap: wrap; gap: 4px 8px; } #tFb .fb .verdict { font-size: 1rem; } #tFb .fb .ans { font-size: 1.8rem; } #tFb .fb .ans.word { font-size: 1.3rem; } }
 .skip { align-self: center; background: var(--surface); border: 2px solid var(--line); border-radius: 12px; padding: 0 18px; color: var(--ink); font-weight: 700; min-height: 44px; cursor: pointer; }
 .skip:active { transform: translateY(1px); }
 /* 小さめのスマホ：書き直しの知らせが出ても、ボタンが 画面の下に 出ないようにする */
@@ -934,7 +949,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
         <li>1回開くと、アプリのファイル（問題・手本）をこの端末にとっておき、次からは通信がなくても使えます（漢検の級の問題と中学からの手本は、使ったことのあるものだけ）。ホーム画面に追加することもできます。</li>
       </ul>
       <h2>バージョン</h2>
-      <p>いまの バージョン：<b id="aVer">2026.12.27-1135</b></p>
+      <p>いまの バージョン：<b id="aVer">2026.12.27-1210</b></p>
       <p>サイトを 新しくしたのに 前のままのときは、このボタンを おしてください。学習の記録は 消えません。</p>
       <button class="btn small" id="aUpdate" style="align-self:flex-start">あたらしい バージョンを よみこむ</button>
       <p class="msg" id="aUpMsg" aria-live="polite"></p>
@@ -971,12 +986,12 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </footer>
 </div>
 
-<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.27-1135"></script>
-<script src="js/joyo.js?v=2026.12.27-1135"></script>
-<script src="js/recognizer.js?v=2026.12.27-1135"></script>
-<script src="js/store.js?v=2026.12.27-1135"></script>
-<script src="js/pad.js?v=2026.12.27-1135"></script>
-<script src="js/stroke-counts.js?v=2026.12.27-1135"></script>
+<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.27-1210"></script>
+<script src="js/joyo.js?v=2026.12.27-1210"></script>
+<script src="js/recognizer.js?v=2026.12.27-1210"></script>
+<script src="js/store.js?v=2026.12.27-1210"></script>
+<script src="js/pad.js?v=2026.12.27-1210"></script>
+<script src="js/stroke-counts.js?v=2026.12.27-1210"></script>
 <!-- 育ち具合を大きく見る -->
 <div class="pdlg" id="plantDlg" hidden>
   <div class="pbox" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
@@ -985,7 +1000,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </div>
 </div>
 
-<script src="js/grades.js?v=2026.12.27-1135"></script>
-<script src="js/app.js?v=2026.12.27-1135"></script>
+<script src="js/grades.js?v=2026.12.27-1210"></script>
+<script src="js/app.js?v=2026.12.27-1210"></script>
 </body>
 </html>
