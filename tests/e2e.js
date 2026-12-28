@@ -147,6 +147,24 @@ async function main() {
     }
   }
 
+  console.log('右と 似た字');
+  {
+    const line = (...p) => p.slice(1).flatMap((q, i) => Array.from({ length: 9 }, (_, t) => [p[i][0] + (q[0] - p[i][0]) * t / 8, p[i][1] + (q[1] - p[i][1]) * t / 8]));
+    // 正しい右だけれど、読み取りの1位が 石や左 になる形
+    const migi = [line([49, 12], [43, 58], [8, 88]), line([21, 40], [85, 40]), line([37, 59], [35, 88]), line([37, 59], [78, 59], [74, 88]), line([35, 88], [75, 87])];
+    const ishi = [line([14, 18], [94, 18]), line([50, 19], [42, 52], [8, 82]), migi[2], migi[3], migi[4]];
+    for (const [name, st, want] of [['右の問題に 読みまちがえられやすい右', migi, true], ['右の問題に 石', ishi, false], ['右の問題に 左', null, false]]) {
+      const page = await startChar('右', 0, 'sho');
+      const fb = await answer(page, st || await strokesOf(page, '左'));
+      if (want) {
+        const top = await page.evaluate((s) => window.PopKanjiRecognizer.recognize(s, { width: 109, height: 109 }, 3)[0].char, st);
+        check('前提: この右は 読み取りの1位が 右ではない', top !== '右', top);
+      }
+      check(name + (want ? ' → 正解' : ' → 正解にしない'), /せいかい！|正解！/.test(fb) === want && !page.errors.length, fb.slice(0, 60) + page.errors.join());
+      await page.context().close();
+    }
+  }
+
   console.log('許容5字（標準より1画少ない形も正解）');
   for (const [ch, std] of [['遜', 14], ['遡', 14], ['謎', 17], ['餌', 15], ['餅', 15]]) {
     for (const [name, count] of [['許容字形', std - 1], ['標準字形', std]]) {

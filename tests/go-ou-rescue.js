@@ -1,4 +1,4 @@
-// 五と王を 2位から助ける判定（js/recognizer.js の shapeRescue）の確認。node tests/go-ou-rescue.js
+// 五と王・右を 2位から助ける判定（js/recognizer.js の shapeRescue）の確認。node tests/go-ou-rescue.js
 'use strict';
 global.window = globalThis; global.document = { addEventListener() {} };
 require('../vendor/kanjicanvas/kanji-canvas.js');
@@ -11,8 +11,19 @@ const hane = [ou[0], ou[1], poly([128, 40], [128, 215], [85, 190]), ou[3]];   //
 const tago = [line([40, 40], [210, 40]), poly([110, 45], [70, 140], [160, 140]), poly([90, 95], [170, 95], [140, 215]), line([25, 215], [235, 215])];   // 互
 const ushi = [poly([60, 40], [200, 40], [190, 215]), line([110, 45], [100, 215]), line([50, 120], [220, 120]), line([25, 215], [235, 215])];   // 丑
 const goShort = [go[0], go[1], poly([60, 120], [170, 118], [160, 160]), go[3]];   // 3画目の たてが短い五
+// 右と 似た字（5画）
+const kuchi = [line([95, 135], [92, 215]), poly([95, 135], [190, 135], [182, 215]), line([92, 215], [185, 213])];
+const nana = (x, y) => poly([x, y], [105, 130], [25, 210]);
+const yoko = line([45, 90], [210, 90]);
+const migi = [nana(128, 30), yoko, ...kuchi], migi2 = [yoko, nana(128, 30), ...kuchi];   // 書き順がちがっても 形は同じ
+const ishi = [line([45, 45], [215, 45]), nana(120, 47), ...kuchi], ishi2 = [ishi[0], nana(122, 38), ...kuchi];   // 石（ななめが 少し出る石）
+const hidari = [yoko, nana(115, 30), line([100, 145], [200, 145]), line([150, 145], [150, 212]), line([80, 212], [220, 212])];
+const furui = [yoko, line([128, 30], [128, 130]), ...kuchi];
+const nuno = [nana(125, 30), line([40, 75], [215, 75]), line([85, 115], [85, 190]), poly([85, 115], [185, 115], [182, 185]), line([135, 85], [135, 235])];
+const open = [migi[0], migi[1], kuchi[0], kuchi[1], line([100, 172], [180, 172])];   // 口の下が あいている
+const third = (r) => [{ char: '左', score: 40 }, { char: '在', score: 41 }, { char: '右', score: 40 * r }];
 const near = (a, b) => [{ char: a, score: 40 }, { char: b, score: 45 }], far = (a, b) => [{ char: a, score: 20 }, { char: b, score: 45 }];
-const run = (cands, ch, paths, n) => R.judge(cands, ch, { std: 4, strokes: n || 4, paths }).result;
+const run = (cands, ch, paths, n) => R.judge(cands, ch, { std: '右左'.includes(ch) ? 5 : 4, strokes: n || 4, paths }).result;
 let failed = 0;
 for (const [name, got, want] of [
   ['五を書いて 王と僅差 → 正解', run(near('王', '五'), '五', go), 'correct'],
@@ -32,6 +43,18 @@ for (const [name, got, want] of [
   ['筆跡がなければ 助けない', run(near('王', '五'), '五', undefined), 'retry'],
   ['ほかの字に読まれたら 助けない', run(near('正', '五'), '五', go), 'retry'],
   ['表にない字は 助けない', run(near('土', '士'), '士', ou.slice(1)), 'retry'],
+  ['右を書いて 3位（左・在と僅差）→ 正解', run(third(1.05), '右', migi, 5), 'correct'],
+  ['右を 横線から書いて 3位 → 正解', run(third(1.05), '右', migi2, 5), 'correct'],
+  ['右を書いて 差が大きい → 書き直し', run(third(1.6), '右', migi, 5), 'retry'],
+  ['右の上に 関係のない字がいる → 助けない', run([{ char: '左', score: 40 }, { char: '花', score: 41 }, { char: '右', score: 42 }], '右', migi, 5), 'retry'],
+  ['右の問題に 石 → 正解にしない', run(near('石', '右'), '右', ishi, 5), 'retry'],
+  ['右の問題に ななめが少し出る石 → 正解にしない', run(near('石', '右'), '右', ishi2, 5), 'retry'],
+  ['右の問題に 左 → 正解にしない', run(near('左', '右'), '右', hidari, 5), 'retry'],
+  ['右の問題に 左（差が大きい）→ まちがい', run(far('左', '右'), '右', hidari, 5), 'wrong'],
+  ['右の問題に 古 → 正解にしない', run(near('古', '右'), '右', furui, 5), 'retry'],
+  ['右の問題に 布 → 正解にしない', run(near('左', '右'), '右', nuno, 5), 'retry'],
+  ['右の問題に 口の下があいた形 → 正解にしない', run(near('左', '右'), '右', open, 5), 'retry'],
+  ['左の問題に 右 → 助けない', run(near('右', '左'), '左', migi, 5), 'retry'],
 ]) {
   const ok = got === want;
   if (!ok) failed++;
