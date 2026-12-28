@@ -279,8 +279,13 @@ body.dlg-open { overflow: hidden; }
   #tFb .fb .ans.word { font-size: 1.5rem; }
   #tFb .fb .verdict { font-size: 1.15rem; line-height: 1.3; }
   #tFb .fb .head:has(.word) { flex-wrap: wrap; gap: 4px 10px; }
-  .pad .stamp .mark { font-size: min(34vw, 7rem); }
-  .pad .stamp .word { font-size: 1.5rem; }
+  /* 丸印は 枠の大きさ（画面の高さ − 96px）に合わせる */
+  .writer .pad .stamp .mark { font-size: min(7rem, max(85px, calc((100vh - 96px) * .5))); }
+  .writer .pad .stamp .word { font-size: min(1.5rem, max(17px, calc((100vh - 96px) * .1))); }
+  @supports (height: 100dvh) {
+    .writer .pad .stamp .mark { font-size: min(7rem, max(85px, calc((100dvh - 96px) * .5))); }
+    .writer .pad .stamp .word { font-size: min(1.5rem, max(17px, calc((100dvh - 96px) * .1))); }
+  }
   .writer > .pad { grid-row: 1 / -1; align-self: start; }
   .writer > :not(.pad) { grid-column: 2; align-self: start; }
   .writer > .basemsg { font-size: .72rem; line-height: 1.35; padding: 5px 7px; }
@@ -949,7 +954,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
         <li>1回開くと、アプリのファイル（問題・手本）をこの端末にとっておき、次からは通信がなくても使えます（漢検の級の問題と中学からの手本は、使ったことのあるものだけ）。ホーム画面に追加することもできます。</li>
       </ul>
       <h2>バージョン</h2>
-      <p>いまの バージョン：<b id="aVer">2026.12.27-1210</b></p>
+      <p>いまの バージョン：<b id="aVer">2026.12.27-1246</b></p>
       <p>サイトを 新しくしたのに 前のままのときは、このボタンを おしてください。学習の記録は 消えません。</p>
       <button class="btn small" id="aUpdate" style="align-self:flex-start">あたらしい バージョンを よみこむ</button>
       <p class="msg" id="aUpMsg" aria-live="polite"></p>
@@ -986,12 +991,12 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </footer>
 </div>
 
-<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.27-1210"></script>
-<script src="js/joyo.js?v=2026.12.27-1210"></script>
-<script src="js/recognizer.js?v=2026.12.27-1210"></script>
-<script src="js/store.js?v=2026.12.27-1210"></script>
-<script src="js/pad.js?v=2026.12.27-1210"></script>
-<script src="js/stroke-counts.js?v=2026.12.27-1210"></script>
+<script src="vendor/kanjicanvas/kanji-canvas.js?v=2026.12.27-1246"></script>
+<script src="js/joyo.js?v=2026.12.27-1246"></script>
+<script src="js/recognizer.js?v=2026.12.27-1246"></script>
+<script src="js/store.js?v=2026.12.27-1246"></script>
+<script src="js/pad.js?v=2026.12.27-1246"></script>
+<script src="js/stroke-counts.js?v=2026.12.27-1246"></script>
 <!-- 育ち具合を大きく見る -->
 <div class="pdlg" id="plantDlg" hidden>
   <div class="pbox" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
@@ -1000,7 +1005,7 @@ footer a, footer button { color: var(--muted); background: none; border: none; p
   </div>
 </div>
 
-<script src="js/grades.js?v=2026.12.27-1210"></script>
-<script src="js/app.js?v=2026.12.27-1210"></script>
+<script src="js/grades.js?v=2026.12.27-1246"></script>
+<script src="js/app.js?v=2026.12.27-1246"></script>
 </body>
 </html>
