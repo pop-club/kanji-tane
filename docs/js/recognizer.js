@@ -221,6 +221,26 @@
     return bends([st], 0, 0)[0].v >= 0.3 && q[0] - p[0] >= 0.6 * W && Math.abs((v.x0 + v.x1) / 2 - p[0]) <= 0.15 * W &&   // 折れは 左上から 右下へ
       flat.every(function (k) { return b[k].x1 <= c.x1 + 0.1 * W && b[k].x0 >= v.x0 - 0.1 * W; });
   }
+  // 巨の形: 長い たての線と、いちばん上・いちばん下の 横線があり、折れた線は 上とも下とも はなれて まん中だけにある。
+  // 返す値は、折れた線が 上下の横線から どれだけ はなれているか（せまい方。全体の高さとの割合）。巨の形でなければ 0。
+  // 目は 折れた線が 上の横線をかねて 下まで とどくので、0 か マイナスになる
+  function kyoGap(list) {
+    if (list.length !== 5) return 0;
+    var all = box([].concat.apply([], list)), W = all.w || 1, H = all.h || 1, b = list.map(box), i;
+    var side = [], flat = [], bent = [];
+    for (i = 0; i < 5; i++) {
+      if (b[i].h >= 0.8 * H && b[i].w <= 0.35 * W) side.push(i);
+      else if (b[i].w >= 0.4 * W && b[i].h <= 0.25 * H && bends([list[i]], 0, 0)[0].v <= 0.12) flat.push(i);
+      else if (b[i].w >= 0.4 * W && b[i].h >= 0.15 * H && bends([list[i]], 0, 0)[0].v >= 0.15) bent.push(i);
+    }
+    if (side.length !== 1 || flat.length !== 3 || bent.length !== 1) return 0;
+    var mid = function (k) { return (b[k].y0 + b[k].y1) / 2; };
+    flat.sort(function (m, n) { return mid(m) - mid(n); });
+    var st = list[bent[0]], p = st[0], q = st[st.length - 1];
+    if (p[1] > q[1]) { var x = p; p = q; q = x; }
+    if (q[0] - p[0] < 0.3 * W) return 0;   // 折れは 左上から 右下へ
+    return Math.min(p[1] - mid(flat[0]), mid(flat[2]) - q[1]) / H;
+  }
   // 失・矢の形なら、まん中の ななめの線が 上の横線から どれだけ 上へ出ているか（全体の高さとの割合）。ちがう形なら null。
   // 上の横線・長い横線・左上の短い線・左へはらう線・右へはらう線の 5本。央・史（折れた線がある）は 通さない
   function topOut(list) {
@@ -257,6 +277,11 @@
     // 王: 折れた線が ない。五の3画目が 短くても 見のがさないように、小さめの線も 調べる
     '王': { rival: '五', sure: function (list) { return bends(list, 0.2, 0.15).every(function (b) { return b.v <= 0.12; }); } }
   };
+  // 読み取りは 出題の字でも、形が はっきり 別の字なら その字を返す（目の問題の 巨）
+  function shapeVeto(ch, paths) {
+    if (ch !== '目' || !paths || paths.some(function (s) { return !s.length; })) return null;
+    return kyoGap(paths) >= 0.1 ? '巨' : null;
+  }
   // true = 似た字（seenAs）に 読まれたけれど、形は はっきり 出題の字（調べられないときは false）
   function shapeRescue(ch, seenAs, paths) {
     var p = RESCUE.hasOwnProperty(ch) && RESCUE[ch];
@@ -270,6 +295,8 @@
     if (!candidates.length) return { result: 'retry', rank: -1, reason: 'empty' };
     var rank = -1;
     for (var i = 0; i < candidates.length; i++) if (candidates[i].char === answer) { rank = i; break; }
+    var veto = rank >= 0 && shapeVeto(answer, opts.paths);
+    if (veto) return { result: 'wrong', rank: rank, seenAs: veto, veto: true };
     if (rank === 0) {
       if (opts.std && !strokeOk(answer, opts.std, opts.strokes)) return { result: 'retry', rank: 0, reason: 'strokes' };
       return { result: 'correct', rank: 0 };

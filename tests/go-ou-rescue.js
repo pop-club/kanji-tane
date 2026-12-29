@@ -28,6 +28,7 @@ const shitsu = (y) => [line([70, 45], [48, 100]), line([66, 80], [190, 78]), lin
 const ou5 = [line([70, 75], [72, 130]), poly([70, 76], [185, 74], [182, 130]), line([30, 132], [225, 130]), poly([128, 35], [124, 135], [40, 220]), line([128, 132], [215, 218])];
 const ouLow = (d) => [line([60, 90], [62, 132]), poly([60, 90], [190, 88], [188, 88 + d]), line([30, 132], [225, 130]), poly([128, 40], [124, 135], [40, 220]), line([128, 132], [215, 218])];   // 箱の浅い央
 const kyoBig = [me[0], line([60, 40], [188, 40]), poly([60, 50], [186, 50], [186, 205]), line([60, 205], [186, 205]), line([60, 215], [188, 215])];
+const meUp = [line([60, 40], [60, 215]), poly([60, 105], [100, 70], [150, 45], [175, 40], [175, 175]), line([62, 72], [172, 70]), line([62, 140], [172, 138]), line([62, 212], [172, 210])];
 const third = (r) => [{ char: '左', score: 40 }, { char: '在', score: 41 }, { char: '右', score: 40 * r }];
 const near = (a, b) => [{ char: a, score: 40 }, { char: b, score: 45 }], far = (a, b) => [{ char: a, score: 20 }, { char: b, score: 45 }];
 const run = (cands, ch, paths, n) => R.judge(cands, ch, { std: '右左目巨失矢'.includes(ch) ? 5 : 4, strokes: n || 4, paths }).result;
@@ -65,6 +66,7 @@ for (const [name, got, want] of [
   ['目の問題に 巨 → まちがい', run(near('巨', '目'), '目', kyo, 5), 'wrong'],
   ['目の問題に 巨（1位が目でも）→ まちがい', run(near('目', '巨'), '目', kyo, 5), 'wrong'],
   ['目の問題に かたむいた巨（1位が目でも）→ まちがい', run(near('目', '巨'), '目', kyo.map((s) => s.map(([x, y]) => [x + (215 - y) * 0.12, y - (x - 60) * 0.12])), 5), 'wrong'],
+  ['上の辺が 右上がりで 中の線が高い目 → まちがいに しない', run(near('目', '巨'), '目', meUp, 5), 'correct'],
   ['目を書いて 1位が目 → 正解', run(near('目', '巨'), '目', me, 5), 'correct'],
   ['巨の問題に 巨 → 正解', run(near('巨', '目'), '巨', kyo, 5), 'correct'],
   ['失を書いて 央と僅差 → 正解', run(near('央', '失'), '失', shitsu(35), 5), 'correct'],

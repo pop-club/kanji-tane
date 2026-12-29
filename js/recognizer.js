@@ -239,6 +239,8 @@
     var st = list[bent[0]], p = st[0], q = st[st.length - 1];
     if (p[1] > q[1]) { var x = p; p = q; q = x; }
     if (q[0] - p[0] < 0.3 * W) return 0;   // 折れは 左上から 右下へ
+    // 書き始めが 低くても、折れた線の いちばん高い所が 上の横線の あたりまで とどくなら、上の辺が 右上がりの 目かもしれない
+    if (b[bent[0]].y0 - mid(flat[0]) < 0.06 * H) return 0;
     return Math.min(p[1] - mid(flat[0]), mid(flat[2]) - q[1]) / H;
   }
   // 失・矢の形なら、まん中の ななめの線が 上の横線から どれだけ 上へ出ているか（全体の高さとの割合）。ちがう形なら null。
