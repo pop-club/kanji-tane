@@ -1,4 +1,4 @@
-// 五と王・右を 2位から助ける判定（js/recognizer.js の shapeRescue）の確認。node tests/go-ou-rescue.js
+// 五と王・右・目・失・矢を 2位から助ける判定（js/recognizer.js の shapeRescue）の確認。node tests/go-ou-rescue.js
 'use strict';
 global.window = globalThis; global.document = { addEventListener() {} };
 require('../vendor/kanjicanvas/kanji-canvas.js');
@@ -21,9 +21,14 @@ const hidari = [yoko, nana(115, 30), line([100, 145], [200, 145]), line([150, 14
 const furui = [yoko, line([128, 30], [128, 130]), ...kuchi];
 const nuno = [nana(125, 30), line([40, 75], [215, 75]), line([85, 115], [85, 190]), poly([85, 115], [185, 115], [182, 185]), line([135, 85], [135, 235])];
 const open = [migi[0], migi[1], kuchi[0], kuchi[1], line([100, 172], [180, 172])];   // 口の下が あいている
+// 目と巨、失と矢と央（5画）
+const me = [line([60, 40], [62, 215]), poly([60, 40], [185, 38], [188, 215]), line([62, 98], [186, 97]), line([62, 155], [186, 154]), line([62, 213], [186, 212])];
+const kyo = [line([60, 40], [60, 215]), line([60, 42], [200, 40]), poly([62, 95], [180, 94], [180, 155]), line([62, 155], [180, 154]), line([60, 213], [205, 212])];
+const shitsu = (y) => [line([70, 45], [48, 100]), line([66, 80], [190, 78]), line([35, 130], [220, 127]), poly([128, y], [124, 135], [40, 220]), line([128, 132], [215, 218])];
+const ou5 = [line([70, 75], [72, 130]), poly([70, 76], [185, 74], [182, 130]), line([30, 132], [225, 130]), poly([128, 35], [124, 135], [40, 220]), line([128, 132], [215, 218])];
 const third = (r) => [{ char: '左', score: 40 }, { char: '在', score: 41 }, { char: '右', score: 40 * r }];
 const near = (a, b) => [{ char: a, score: 40 }, { char: b, score: 45 }], far = (a, b) => [{ char: a, score: 20 }, { char: b, score: 45 }];
-const run = (cands, ch, paths, n) => R.judge(cands, ch, { std: '右左'.includes(ch) ? 5 : 4, strokes: n || 4, paths }).result;
+const run = (cands, ch, paths, n) => R.judge(cands, ch, { std: '右左目巨失矢'.includes(ch) ? 5 : 4, strokes: n || 4, paths }).result;
 let failed = 0;
 for (const [name, got, want] of [
   ['五を書いて 王と僅差 → 正解', run(near('王', '五'), '五', go), 'correct'],
@@ -54,6 +59,15 @@ for (const [name, got, want] of [
   ['右の問題に 古 → 正解にしない', run(near('古', '右'), '右', furui, 5), 'retry'],
   ['右の問題に 布 → 正解にしない', run(near('左', '右'), '右', nuno, 5), 'retry'],
   ['右の問題に 口の下があいた形 → 正解にしない', run(near('左', '右'), '右', open, 5), 'retry'],
+  ['目を書いて 巨と僅差 → 正解', run(near('巨', '目'), '目', me, 5), 'correct'],
+  ['目の問題に 巨 → 正解にしない', run(near('巨', '目'), '目', kyo, 5), 'retry'],
+  ['失を書いて 央と僅差 → 正解', run(near('央', '失'), '失', shitsu(35), 5), 'correct'],
+  ['矢を書いて 失と僅差 → 正解', run(near('失', '矢'), '矢', shitsu(80), 5), 'correct'],
+  ['失の問題に 矢 → 正解にしない', run(near('矢', '失'), '失', shitsu(80), 5), 'retry'],
+  ['矢の問題に 失 → 正解にしない', run(near('失', '矢'), '矢', shitsu(35), 5), 'retry'],
+  ['失の問題に 央 → 正解にしない', run(near('央', '失'), '失', ou5, 5), 'retry'],
+  ['五を書いて 互と差が大きい → 書き直し', run(far('互', '五'), '五', go), 'retry'],
+  ['五の問題に 互（差が大きい）→ まちがい', run(far('互', '五'), '五', tago), 'wrong'],
   ['左の問題に 右 → 助けない', run(near('右', '左'), '左', migi, 5), 'retry'],
 ]) {
   const ok = got === want;

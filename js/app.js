@@ -97,35 +97,44 @@
         if (!p) return;
         if (/^[ 　]+$/.test(p)) { if (words[words.length - 1].length) words.push([]); return; }
         if (/^[ 　]*、[ 　]*$/.test(p)) { words[words.length - 1].push({ t: '、' }); words.push([]); return; }
-        words[words.length - 1].push({ t: p });
+        // 閉じかっこは 前の字に つけて、行の頭に 来ないようにする
+        var close = /^([」』）。]+)([\s\S]*)$/.exec(p), w = words[words.length - 1];
+        if (!close || !w.length) { w.push({ t: p }); return; }
+        w.push({ t: close[1], tie: true });
+        if (close[2]) w.push({ t: close[2] });
       });
     });
     return words.filter(function (w) { return w.length; }).map(function (w) {
-      return '<span class="qw">' + w.map(function (t) {
-        if (t.t !== undefined) return '<span class="qc"><span class="qr" aria-hidden="true">&#8203;</span><span class="qk">' + esc(t.t) + '</span></span>';
-        var body;
-        if (t.mb !== undefined) {
-          // 熟語テスト：1つの読みの下に、字の数だけ四角を並べる
-          var st = q.state || {};
-          body = Array.from(t.mb).map(function (c, i) {
-            var pi = t.base + i, p = (st.parts || [])[pi] || {};
-            if (mode === 'answer' || mode === 'wrong') return '<span class="blank filled' + (p.res && p.res !== 'correct' ? ' ng' : '') + '">' + esc(c) + '</span>';
-            return '<span class="blank' + (pi === st.cur ? ' cur' : '') + (p.thumb ? ' done' : '') + '" data-i="' + pi + '" aria-label="' + (pi + 1) + K('[字:じ][目:め]') + '">' + (p.thumb || '') + '</span>';
-          }).join('');
-          return '<span class="qc"><span class="qr">' + esc(t.r) + '</span><span class="qk mb' + (st.pick ? ' pick' : '') + '">' + body + '</span></span>';
-        }
-        if (t.k !== undefined) {
-          body = esc(t.k);
-          if (plainElem && Array.from(t.k).every(function (c) { return GRADE_OF[c] && GRADE_OF[c] <= 6; }))
-            return '<span class="qc"><span class="qr" aria-hidden="true">&#8203;</span><span class="qk">' + body + '</span></span>';
-        }
-        else if (mode === 'read') return '<span class="qc"><span class="qr" aria-hidden="true">&#8203;</span><span class="qk"><span class="blank filled read">' + esc(t.b) + '</span></span></span>';
-        else if (mode === 'test' || mode === 'sheet') body = '<span class="' + (mode === 'sheet' ? 'box' : 'blank') + '" aria-label="しかく"></span>';
-        else if (mode === 'sheetans') body = '<span class="box ans">' + esc(t.b) + '</span>';
-        else body = '<span class="blank filled' + (mode === 'wrong' ? ' ng' : '') + '">' + esc(t.b) + '</span>';
-        return '<span class="qc"><span class="qr">' + esc(t.r) + '</span><span class="qk">' + body + '</span></span>';
+      return '<span class="qw">' + w.map(function (t, i) {
+        var tied = w[i + 1] && w[i + 1].tie;
+        return (tied && !t.tie ? '<span class="qn">' : '') + one(t) + (t.tie && !tied ? '</span>' : '');
       }).join('') + '</span>';
     }).join('');
+    // 1つの字（または よみの付いた 言葉）の箱
+    function one(t) {
+      if (t.t !== undefined) return '<span class="qc"><span class="qr" aria-hidden="true">&#8203;</span><span class="qk">' + esc(t.t) + '</span></span>';
+      var body;
+      if (t.mb !== undefined) {
+        // 熟語テスト：1つの読みの下に、字の数だけ四角を並べる
+        var st = q.state || {};
+        body = Array.from(t.mb).map(function (c, i) {
+          var pi = t.base + i, p = (st.parts || [])[pi] || {};
+          if (mode === 'answer' || mode === 'wrong') return '<span class="blank filled' + (p.res && p.res !== 'correct' ? ' ng' : '') + '">' + esc(c) + '</span>';
+          return '<span class="blank' + (pi === st.cur ? ' cur' : '') + (p.thumb ? ' done' : '') + '" data-i="' + pi + '" aria-label="' + (pi + 1) + K('[字:じ][目:め]') + '">' + (p.thumb || '') + '</span>';
+        }).join('');
+        return '<span class="qc"><span class="qr">' + esc(t.r) + '</span><span class="qk mb' + (st.pick ? ' pick' : '') + '">' + body + '</span></span>';
+      }
+      if (t.k !== undefined) {
+        body = esc(t.k);
+        if (plainElem && Array.from(t.k).every(function (c) { return GRADE_OF[c] && GRADE_OF[c] <= 6; }))
+          return '<span class="qc"><span class="qr" aria-hidden="true">&#8203;</span><span class="qk">' + body + '</span></span>';
+      }
+      else if (mode === 'read') return '<span class="qc"><span class="qr" aria-hidden="true">&#8203;</span><span class="qk"><span class="blank filled read">' + esc(t.b) + '</span></span></span>';
+      else if (mode === 'test' || mode === 'sheet') body = '<span class="' + (mode === 'sheet' ? 'box' : 'blank') + '" aria-label="しかく"></span>';
+      else if (mode === 'sheetans') body = '<span class="box ans">' + esc(t.b) + '</span>';
+      else body = '<span class="blank filled' + (mode === 'wrong' ? ' ng' : '') + '">' + esc(t.b) + '</span>';
+      return '<span class="qc"><span class="qr">' + esc(t.r) + '</span><span class="qk">' + body + '</span></span>';
+    }
   }
   function plainQ(q) { return q.tokens.map(function (t) { return t.t !== undefined ? t.t : (t.k || t.b); }).join(''); }
 
