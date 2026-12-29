@@ -22,9 +22,13 @@ open('js/grades.js', 'w').write('// 1〜6: 学年別漢字配当表（文部科�
   '// 問題のある字（学年・級ごと、問題データの順）。問題そのものは q/<学年>.js にあり、使うときに読む\nwindow.POPKANJI_QCHARS = ' + json.dumps(qchars, ensure_ascii=False) + ';\n')
 # 読みの問題の選択肢に出さない ほかの読み（tools/build_other_readings.py）
 other = json.load(open('data/other-readings.json'))
+alt = json.load(open('data/alt-kanji.json'))
 for k, d in out.items():
     for c, v in d['kanji'].items():
         if c in other: v['other'] = other[c]
+    # 書いても まちがいに しない ほかの字（同じ文に合う 新旧の字など。人が 1問ずつ 見て決めたもの）
+    for q in d['questions']:
+        if q['id'] in alt: q['alt'] = alt[q['id']]
     open(os.path.join(qdir, k + '.js'), 'w').write('// 問題データ ' + k + '（data/questions/g' + k + '.json から build.sh が作成）\n// 熟語: JMdict (EDRDG, CC BY-SA 4.0) の共通語から選定 / 文: Pop-Kanji で作成\n(window.POPKANJI_QUESTIONS = window.POPKANJI_QUESTIONS || {})[' + json.dumps(k) + '] = ' + json.dumps(d, ensure_ascii=False, separators=(',', ':')) + ';\n')
 PY
 # バージョン（日時）。js の URL に ?v= を付け、更新したとき古いファイルがキャッシュから使われないようにする

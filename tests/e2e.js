@@ -1218,6 +1218,30 @@ async function main() {
     check(`読みの問題: 「${ch}」の ほかの正しい読み「${also}」が 選択肢に混ざらない（${name}）`, seen >= 4 && pool >= 5 && !bad && !errs.length, [seen, bad, pool] + errs.join());
     await page.context().close();
   })]);
+
+  console.log('同じ文に合う ほかの字（新旧の字など）を書いたとき');
+  await Promise.all([['讀', '読', false, 2], ['讀', '読', false, 1], ['學', '学', true, 2], ['學', '学', true, 1]].map(async ([ch, alt, word, times]) => {
+    // その字でも 合うので まちがいに しない。1回めは 書き直し、2回めは 答えを見せて 記録に入れない
+    const page = await open('kanken', { serviceWorkers: 'block' });
+    // 1級の問題を その字だけにする
+    await page.context().route(/js\/grades\.js/, async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, body: await res.text() + ';window.POPKANJI_QCHARS["12"]="' + ch + '";' }); });
+    await page.goto(base + '?alt#grade'); if (word) await page.click('#gKind button[data-kind=word]');
+    await page.click('#gList .grade[data-g="12"]'); await page.click('#gStart');
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    const name = `${word ? '熟語' : '1字'}: 「${ch}」の問題に「${alt}」`;
+    const put = async (c) => { if (word) { if (await page.locator('#tFb').isHidden()) { await write(page, '#tPad', await strokesOf(page, '大')); await page.click('#tAnswer'); } } return answer(page, await strokesOf(page, c)); };
+    let fb = await put(alt);
+    check(name + ' → 書き直し', /その字でも合うよ/.test(fb) && new RegExp(ch === '讀' ? '22' : '16').test(fb) && await page.locator('#tNext').isHidden(), fb.slice(0, 120));
+    fb = await put(times === 2 ? alt : ch);
+    const next = await page.locator('#tNext').isVisible();
+    if (times === 1) check(name + ' のあと、出題の字を書くと 正解', next && /せいかい|正解/.test(fb), fb.slice(0, 120));
+    await page.click('#tNext'); await page.waitForSelector('#rList .ritem');
+    const rec = await record(page, ch), list = (await page.locator('#rList').innerText()) + (await page.locator('#rNote').innerText());
+    const errs = page.errors.filter((e) => !/reading 'waiting'/.test(e));
+    if (times === 2) check(name + ' を2回 → まちがいに しない', next && /間違いにはしません/.test(fb) && /ほかの字で書いた/.test(list) && (!rec || rec.status !== 'weak') && !errs.length, [fb.slice(0, 120), list.replace(/\s+/g, ' ').slice(0, 160), rec && rec.status, errs].join(' / '));
+    if (times === 1) check(name + ' のあとの正解は 記録に入る', !!rec && rec.status !== 'weak' && !errs.length, [JSON.stringify(rec), errs].join());
+    await page.context().close();
+  }));
 }
 
 main()
