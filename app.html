@@ -192,7 +192,7 @@ body.dlg-open { overflow: hidden; }
 .qcard { min-height: 180px; justify-content: center; }
 /* ふりがな付きの文：まとまり(.qw)ごとに折り返し、字(.qc)は「よみ」の下に「字」を積む */
 .qline { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: .45em; row-gap: .25em; }
-.qw { display: inline-flex; align-items: flex-end; }
+.qw, .qn { display: inline-flex; align-items: flex-end; }   /* .qn = 閉じかっこと その前の字（離さない） */
 .qc { display: inline-flex; flex-direction: column; align-items: center; }
 .qr { font-size: .42em; line-height: 1.35; font-family: var(--font-ui); color: var(--muted); letter-spacing: .04em; white-space: nowrap; min-height: 1.35em; padding: 0 .05em; }
 .qk { line-height: 1.2; white-space: nowrap; }
