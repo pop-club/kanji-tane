@@ -1138,6 +1138,34 @@ async function main() {
     check(`横向き ${w}x${h}: 書き直しの知らせが見え、問題文と 入れかわらない`, r && r[0] && r[1] <= 0 && r[2] >= 0, JSON.stringify(r));
     await page.context().close();
   }));
+
+  console.log('せまい画面: 長い言葉・長い文が はみ出さない');
+  for (const w of [320, 360]) {
+    const over = (page, sel, wrap) => page.evaluate(([s, c]) => Math.round(Math.max(...[...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect().right - e.closest(c).getBoundingClientRect().right))), [sel, wrap]);
+    const start = async (ch, button) => {
+      const page = await open('kanken', { viewport: { width: w, height: 760 } });
+      await page.goto(base + '#weak');
+      const hit = page.locator('#wGroups button').filter({ hasText: ch });
+      for (let i = 0; i < await page.locator('#wTabs button').count(); i++) { await page.locator('#wTabs button').nth(i).click(); if (await hit.count()) break; }
+      await hit.first().click(); await page.click(button);
+      return page;
+    };
+    let page = await start('販', '#wTest');   // 自動販売機（じどうはんばいき）
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    await page.click('#tSkip'); await page.click('#tPractice');
+    await ready(page, '#dPad', '#v-drillrun:not([hidden])');
+    const d = await over(page, '#dInfo .w', '.card');
+    check(`幅${w}: 練習の「自動販売機」が カードに収まる`, d <= 0 && !page.errors.length, d + page.errors.join());
+    await page.context().close();
+    page = await start('壱', '#wTest');
+    await ready(page, '#tPad', '#v-test:not([hidden])');
+    const q = await over(page, '#tQ .qc', '.qcard');
+    for (let i = 0; i < 2; i++) { await page.click('#tSkip'); await page.click('#tNext'); }   // 分からない字は もう一度 出る
+    await page.waitForSelector('#rList .ritem');
+    const r = await over(page, '#rList .ritem .qc', '.ritem');
+    check(`幅${w}: 長い問題文が テストと 結果の枠に収まる`, q <= 0 && r <= 0 && !page.errors.length, [q, r].join() + page.errors.join());
+    await page.context().close();
+  }
 }
 
 main()
