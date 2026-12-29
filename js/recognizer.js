@@ -117,7 +117,7 @@
    * 出題漢字との照合。認識失敗と書き間違いを区別する。
    *  - "correct": 1位が出題漢字（opts.std と opts.strokes を渡したときは、画数も strokeOk であること）
    *               1位でも画数がちがえば "retry"（reason: 'strokes'）
-   *               五・王・右だけは、1位でなくても僅差で形が合えば "correct"（rescued: true。下の shapeRescue）
+   *               五・王・右・目・失・矢だけは、1位でなくても僅差で形が合えば "correct"（rescued: true。下の shapeRescue）
    *  - "retry":   出題漢字が上位にあり、1位との距離比が ratio 以下（正解候補）。
    *               書き直しを促す。不正解として記録しない。
    *  - "wrong":   はっきり別の字と認識された（seenAs に1位の字）
@@ -131,7 +131,7 @@
   function strokeOk(ch, std, n) { return n === std || (n === std - 1 && KYOYO.indexOf(ch) >= 0); }
 
   /*
-   * 五と王・右：正しく書いた五が 王に（王が 五に）、右が 左や在に読まれやすいので、1位でなくても 形が はっきり 出題の字なら 助ける。
+   * 五と王・右・目・失・矢：正しく書いた五が 王に（王が 五に）、右が 左や在に、目が 巨に、失と矢が たがいに 読まれやすいので、1位でなくても 形が はっきり 出題の字なら 助ける。
    * 助けるだけで、いま正解になる字を 止めることはしない。書き順には よらない。
    * しきい値は 合成の筆跡で決め、実際の五の記録で確かめた値。
    */
@@ -201,10 +201,50 @@
       Math.abs(ly - v.y1) <= near * H && ly >= c.y0 + 0.6 * c.h &&                        // 横は 下を とじる
       l.w >= 0.5 * c.w && l.x0 <= c.x0 + 0.35 * c.w;
   }
+  // 目の形: 上から下まで とどく 折れた線と たての線が 両わきにあり、間に 幅いっぱいの 横線が3本ある。
+  // 巨（折れた線が まん中だけ）・且（下の線が 外へ 長く出る）は 通さない
+  function looksMe(list) {
+    if (list.length !== 5) return false;
+    var all = box([].concat.apply([], list)), W = all.w || 1, H = all.h || 1;
+    var b = list.map(box), bent = [], side = [], flat = [];
+    for (var i = 0; i < 5; i++) {
+      if (b[i].w >= 0.6 * W && b[i].h >= 0.8 * H) bent.push(i);
+      else if (b[i].h >= 0.8 * H && b[i].w <= 0.25 * W) side.push(i);
+      else if (b[i].w >= 0.6 * W && b[i].h <= 0.2 * H) flat.push(i);
+    }
+    if (bent.length !== 1 || side.length !== 1 || flat.length !== 3) return false;
+    var c = b[bent[0]], v = b[side[0]], st = list[bent[0]], p = st[0], q = st[st.length - 1];
+    if (p[1] > q[1]) { var x = p; p = q; q = x; }
+    return bends([st], 0, 0)[0].v >= 0.3 && q[0] - p[0] >= 0.6 * W && Math.abs((v.x0 + v.x1) / 2 - p[0]) <= 0.15 * W &&   // 折れは 左上から 右下へ
+      flat.every(function (k) { return b[k].x1 <= c.x1 + 0.1 * W && b[k].x0 >= v.x0 - 0.1 * W; });
+  }
+  // 失・矢の形なら、まん中の ななめの線が 上の横線から どれだけ 上へ出ているか（全体の高さとの割合）。ちがう形なら null。
+  // 上の横線・長い横線・左上の短い線・左へはらう線・右へはらう線の 5本。央・史（折れた線がある）は 通さない
+  function topOut(list) {
+    if (list.length !== 5) return null;
+    var all = box([].concat.apply([], list)), W = all.w || 1, H = all.h || 1, b = list.map(box), i;
+    var flat = [], rest = [];
+    for (i = 0; i < 5; i++) (b[i].h <= 0.35 * b[i].w && b[i].w >= 0.35 * W ? flat : rest).push(i);
+    if (flat.length !== 2) return null;
+    flat.sort(function (m, n) { return b[m].y0 + b[m].y1 - b[n].y0 - b[n].y1; });
+    var up = b[flat[0]], low = b[flat[1]], uy = (up.y0 + up.y1) / 2, ly = (low.y0 + low.y1) / 2;
+    var ends = function (k) { var s = list[k], p = s[0], q = s[s.length - 1]; return p[1] <= q[1] ? [p, q] : [q, p]; };
+    var nobi = rest.filter(function (k) { var e = ends(k); return b[k].h >= 0.6 * H && e[1][0] < e[0][0] && e[1][1] > ly + 0.2 * H; });
+    if (nobi.length !== 1) return null;
+    var c = ends(nobi[0]), others = rest.filter(function (k) { return k !== nobi[0]; });
+    var tick = others.filter(function (k) { var e = ends(k); return b[k].h <= 0.4 * H && e[0][1] <= uy && e[1][1] < ly && e[0][0] < c[0][0] - 0.1 * W && e[1][0] <= e[0][0] + 0.05 * W; });
+    var harai = others.filter(function (k) { var e = ends(k); return e[0][1] >= ly - 0.15 * H && e[1][0] - e[0][0] >= 0.2 * W && e[1][1] - e[0][1] >= 0.15 * H; });
+    if (tick.length !== 1 || harai.length !== 1 || ly - uy < 0.12 * H) return null;
+    return (uy - c[0][1]) / H;
+  }
   var RESCUE = {
     '右': { rival: '左在石古', sure: looksMigi },
+    '目': { rival: '巨', sure: looksMe },
+    // 失は 上へ はっきり出る。矢は 出ない
+    '失': { rival: '央矢', sure: function (list) { var o = topOut(list); return o !== null && o >= 0.12; } },
+    '矢': { rival: '失', sure: function (list) { var o = topOut(list); return o !== null && o <= 0.05; } },
     // 五: 折れた線が 1本だけで、上の横線より 下から始まる（互は 折れた線が2本、丑は いちばん上から 折れる）
-    '五': { rival: '王', sure: function (list) {
+    '五': { rival: '王互', sure: function (list) {
       var bent = bends(list, 0.25, 0.32).filter(function (b) { return b.v >= 0.2; });
       return bent.length === 1 && bent[0].top >= 0.2;
     } },
@@ -229,7 +269,7 @@
       return { result: 'correct', rank: 0 };
     }
     var r = rank > 0 ? candidates[rank].score / candidates[0].score : Infinity;
-    // 五と王・右：上位が 決めた似た字だけで、画数も形も 出題の字なら、僅差は 正解、差が大きければ 書き直し（まちがいには しない）
+    // RESCUE の字：上位が 決めた似た字だけで、画数も形も 出題の字なら、僅差は 正解、差が大きければ 書き直し（まちがいには しない）
     if (rank > 0 && candidates.slice(0, rank).every(function (c) { return RESCUE.hasOwnProperty(answer) && RESCUE[answer].rival.indexOf(c.char) >= 0; }) && (!opts.std || strokeOk(answer, opts.std, opts.strokes)) && shapeRescue(answer, candidates[0].char, opts.paths)) {
       return { result: r <= ratio ? 'correct' : 'retry', rank: rank, ratio: r, seenAs: candidates[0].char, rescued: true };
     }

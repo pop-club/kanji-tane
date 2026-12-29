@@ -1163,6 +1163,8 @@ async function main() {
     for (let i = 0; i < 2; i++) { await page.click('#tSkip'); await page.click('#tNext'); }   // 分からない字は もう一度 出る
     await page.waitForSelector('#rList .ritem');
     const r = await over(page, '#rList .ritem .qc', '.ritem');
+    const head = await page.evaluate(() => [...document.querySelectorAll('#rList .ritem .qw')].filter((q) => { const c = [...q.querySelectorAll('.qc')]; return c.some((e, i) => i && /^[」』）。]/.test(e.querySelector('.qk').textContent) && e.getBoundingClientRect().left < c[i - 1].getBoundingClientRect().left); }).length);
+    check(`幅${w}: 閉じかっこが 行の頭に来ない`, head === 0, head);
     check(`幅${w}: 長い問題文が テストと 結果の枠に収まる`, q <= 0 && r <= 0 && !page.errors.length, [q, r].join() + page.errors.join());
     await page.context().close();
   }
