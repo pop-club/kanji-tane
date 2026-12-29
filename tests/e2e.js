@@ -1168,6 +1168,49 @@ async function main() {
     check(`幅${w}: 長い問題文が テストと 結果の枠に収まる`, q <= 0 && r <= 0 && !page.errors.length, [q, r].join() + page.errors.join());
     await page.context().close();
   }
+
+  console.log('似た字: 小学生モードの 中学の字と、読みの選択肢');
+  await Promise.all([(async () => {
+    // 目の問題に 巨を書いても 正解にならない。漢検モードで 中学の手本を読んだら、似た字の手本は そちらを使う（二重にしない）
+    const v = (...p) => { const o = []; for (let i = 1; i < p.length; i++) for (let k = i > 1 ? 1 : 0; k <= 12; k++) o.push([p[i - 1][0] + (p[i][0] - p[i - 1][0]) * k / 12, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * k / 12]); return o; };
+    const kyo = [v([24, 14], [24, 94]), v([24, 16], [86, 14]), v([25, 36], [76, 35], [75, 68]), v([25, 70], [75, 69]), v([24, 93], [88, 92])];
+    const me = [v([32, 14], [32, 94]), v([32, 16], [76, 15], [76, 94]), v([33, 40], [75, 39]), v([33, 64], [75, 63]), v([33, 90], [75, 89])];
+    const page = await startChar('目', 0, 'sho');
+    const fb = await answer(page, kyo);
+    check('小学生モード: 目の問題に 巨を書くと 正解にならない', !/せいかい|正解/.test(fb), fb.slice(0, 80));
+    const kinds = () => page.evaluate(() => window.KanjiCanvas.refPatterns.filter((p) => p[3] === 'kvg' && p[0] === '巨').length);
+    const n0 = await kinds();
+    await page.context().close();
+    const p2 = await startChar('目', 0, 'sho'), fb2 = await answer(p2, me);
+    check('小学生モード: 目を書くと 正解になる', /せいかい|正解/.test(fb2), fb2.slice(0, 80));
+    await p2.goto(base); await p2.click('#modeSw button[data-m=kanken]');
+    await p2.waitForFunction(() => window.POPKANJI_KVG_REFS_MID && !document.querySelector('#loadstate').textContent, null, { timeout: 60000 }); await p2.waitForTimeout(300);
+    const n1 = await p2.evaluate(() => window.KanjiCanvas.refPatterns.filter((p) => p[3] === 'kvg' && p[0] === '巨').length);
+    check('似た字の手本は 漢検モードで 二重にならない', n0 === 5 && n1 === 5 && !p2.errors.length, [n0, n1] + p2.errors.join());
+    await p2.context().close();
+  })(), (async () => {
+    // 読みの問題: 「柁（かじ）」の選択肢に、もう一つの正しい読み「だ」が 混ざらない（音読みは データではカタカナ）
+    const page = await open('kanken');
+    await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
+    await page.context().route(/q\/11\.js/, async (r) => {
+      const res = await r.fetch(), s = await res.text(), i = s.indexOf('{"grade"'), d = JSON.parse(s.slice(i).trim().replace(/;$/, ''));
+      const keep = { 柁: 'かじ', 楕: 'だ', 鎗: 'やり', 馴: 'じゅん', 禎: 'てい' };
+      d.questions = d.questions.filter((q) => q.tokens.some((t) => t.b !== undefined && keep[t.b] === t.r));
+      await r.fulfill({ response: res, body: s.slice(0, i) + JSON.stringify(d) + ';' });
+    });
+    let seen = 0, bad = 0;
+    for (let k = 0; k < 6; k++) {
+      await page.goto(base + '?k=' + k + '#quiz'); await page.click('#qList .grade[data-g="11"]'); await page.click('#qStart'); await page.waitForSelector('#v-quizrun:not([hidden])', { timeout: 60000 });
+      for (let i = 0; i < 6 && await page.locator('#v-quizrun').isVisible(); i++) {
+        const [q, c] = await page.evaluate(() => [document.querySelector('#v-quizrun').textContent, [...document.querySelectorAll('#qChoices .choice')].map((b) => b.textContent.trim())]);
+        if (/柁|かじ/.test(q.replace(c.join(''), '')) && c.includes('かじ') && q.includes('柁')) { seen++; if (c.includes('だ')) bad++; break; }
+        await page.click('#qChoices .choice >> nth=0');
+        if (await page.locator('.choice.bad').count()) await page.click('#qNext'); else await page.waitForTimeout(1100);
+      }
+    }
+    check('読みの問題: その字の ほかの正しい読みが 選択肢に混ざらない', seen >= 4 && !bad && !page.errors.length, [seen, bad] + page.errors.join());
+    await page.context().close();
+  })()]);
 }
 
 main()

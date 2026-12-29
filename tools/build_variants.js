@@ -3,6 +3,8 @@
 //      この形で書くと 王 に読まれやすかった（実際の書き方の記録で確認）。
 //  子: 3画目の横棒が短い形（中山の実地報告「子の判定が厳しい」2026-12-25）。
 //  遜遡謎餌餅: 許容字形（下の別ブロック）。
+//  LOOK: 小学生モードで 小学校の字と読まれやすい 中学の字（目に巨、計に訃 など）。中学の手本（約4MB）から この字の分だけ写す。
+//      漢検モードで 中学の手本を読んだあとは 使わない（同じ手本が2つにならないように。js/app.js の applyRefs）
 // 全体の検証: 小学校の字3078サンプルで判定は変わらず、記録した五7つは まちがい0（正解5・書き直し2）
 // usage: node tools/build_variants.js <kanjivg/kanji> vendor/kanjivg-refs/kvg-refs-variants.js
 'use strict';
@@ -35,6 +37,10 @@ for (const ch of '遜遡謎餌餅') {
   const p = R.makePattern(ch, K.loadKVG(ch, 'Hyougai'), box);
   list.push([ch, p[1], p[2].map((s) => s.map((q) => [Math.round(q[0]), Math.round(q[1])]))]);
 }
+const LOOK = '且乏了互享充克冒卓召吉含呂呈堤壱宜寛寡崖巨忌忍怠恵患慕慮拒掌揚敢旦更析涼漠漬狩瓦甲眉窒篤糾索累肌臭般芋芝茎蓄薦蛮訃貞貢貪貫酪隻雷駄駆騎騒鶏';
+require('../vendor/kanjivg-refs/kvg-refs-mid.js');
+const look = window.POPKANJI_KVG_REFS_MID.filter((p) => LOOK.includes(p[0]));
 fs.writeFileSync(out, '/*\n * よくある書き方の手本（tools/build_variants.js で作成）\n * KanjiVG (c) Ulrich Apel の筆画データを書きかえて作成。CC BY-SA 3.0\n */\n' +
-  'window.POPKANJI_KVG_REFS = (window.POPKANJI_KVG_REFS || []).concat(' + JSON.stringify(list) + ');\n');
-console.log(list.length, '件');
+  'window.POPKANJI_KVG_REFS = (window.POPKANJI_KVG_REFS || []).concat(' + JSON.stringify(list) + ');\n' +
+  '// 小学校の字と 似ている 中学の字の手本（小学生モード用。kvg-refs-mid.js から写したもの）\nwindow.POPKANJI_KVG_REFS_LOOK = ' + JSON.stringify(look) + ';\n');
+console.log(list.length, '件・似た字', look.length, '件');
