@@ -249,7 +249,8 @@
   }
   // 手本は どの順に届くか わからないので、いつも 届いているものを ぜんぶ使う（後から届いたもので 上書きしない）
   function applyRefs() {
-    R.setKvgRefs(['', '_MID', '_11', '_12'].reduce(function (all, k) { return all.concat(window['POPKANJI_KVG_REFS' + k] || []); }, []));
+    // 中学の手本が まだないときは、小学校の字と似た字の分だけ使う（_LOOK。目に巨を書いて 正解にならないように）
+    R.setKvgRefs(['', window.POPKANJI_KVG_REFS_MID ? '_MID' : '_LOOK', '_11', '_12'].reduce(function (all, k) { return all.concat(window['POPKANJI_KVG_REFS' + k] || []); }, []));
   }
   function extApply(lv) {
     return function () {
@@ -1680,14 +1681,18 @@
     readPool[g] = a;
     return a;
   }
+  function hira(s) { return s.replace(/[ァ-ヶ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0x60); }); }
   function quizRead(ch, g) {
     var qs = (QUESTIONS[ch] || []).filter(function (q) { return q.tokens.some(function (t) { return t.b !== undefined && t.r; }); });
     if (!qs.length) return null;
     var q = qs[Math.floor(Math.random() * qs.length)];
     var tok = null;
     q.tokens.forEach(function (t) { if (!tok && t.b !== undefined) tok = t; });
-    var k = KANJI[ch], mine = {}; [].concat(k.on, k.kun).filter(Boolean).forEach(function (r) { mine[r] = true; });
-    var pool = readingsOf(g).filter(function (r) { return r !== tok.r && !mine[r]; });
+    // その字の ほかの正しい読みは 選択肢に入れない。音読みは カタカナなので ひらがなに そろえ、訓読みは 送りがなの前まで（なれる → な）も のぞく
+    var k = KANJI[ch], mine = {}, kun = [].concat(k.kun).filter(Boolean).map(hira);
+    [].concat(k.on).filter(Boolean).forEach(function (r) { mine[hira(r)] = true; });
+    (QUESTIONS[ch] || []).forEach(function (x) { x.tokens.forEach(function (t) { if (t.b !== undefined && t.r) mine[hira(t.r)] = true; }); });
+    var pool = readingsOf(g).filter(function (r) { return r !== tok.r && !mine[r] && !kun.some(function (y) { return y.indexOf(r) === 0; }); });
     var near = pool.filter(function (r) { return Math.abs(Array.from(r).length - Array.from(tok.r).length) <= 1; });
     var src = shuffle((near.length >= 6 ? near : pool).slice()), pick = [], seen = {};
     for (var i = 0; i < src.length && pick.length < 3; i++) if (!seen[src[i]]) { seen[src[i]] = true; pick.push(src[i]); }
