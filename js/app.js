@@ -1248,7 +1248,7 @@
       // 「〜に みえたよ」と見せるのは、その子が習った・習いそうな字（学年＋1まで）だけ。上位5つから選ぶ
       var maxGrade = (KANJI[it.ch] ? KANJI[it.ch].grade : 1) + 1;
       var shown = null;
-      for (var i = 0; i < Math.min(cands.length, 5); i++) {
+      for (var i = 0; i < Math.min(cands.length, 5) && !j.veto; i++) {   // veto: 形で ちがう字と わかったとき（目に巨）は、ほかの候補の名前を 出さない
         var g = GRADE_OF[cands[i].char];
         if (cands[i].char !== it.ch && g && g <= maxGrade) { shown = cands[i].char; break; }
       }
@@ -1690,7 +1690,7 @@
     q.tokens.forEach(function (t) { if (!tok && t.b !== undefined) tok = t; });
     // その字の ほかの正しい読みは 選択肢に入れない。音読みは カタカナなので ひらがなに そろえ、訓読みは 送りがなの前まで（なれる → な）も のぞく
     var k = KANJI[ch], mine = {}, kun = [].concat(k.kun).filter(Boolean).map(hira);
-    [].concat(k.on).filter(Boolean).forEach(function (r) { mine[hira(r)] = true; });
+    [].concat(k.on, k.other).filter(Boolean).forEach(function (r) { mine[hira(r)] = true; });   // other: 問題にはないけれど 辞書にある読み（家の「うち」など）
     (QUESTIONS[ch] || []).forEach(function (x) { x.tokens.forEach(function (t) { if (t.b !== undefined && t.r) mine[hira(t.r)] = true; }); });
     var pool = readingsOf(g).filter(function (r) { return r !== tok.r && !mine[r] && !kun.some(function (y) { return y.indexOf(r) === 0; }); });
     var near = pool.filter(function (r) { return Math.abs(Array.from(r).length - Array.from(tok.r).length) <= 1; });

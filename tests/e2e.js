@@ -1177,7 +1177,7 @@ async function main() {
     const me = [v([32, 14], [32, 94]), v([32, 16], [76, 15], [76, 94]), v([33, 40], [75, 39]), v([33, 64], [75, 63]), v([33, 90], [75, 89])];
     const page = await startChar('目', 0, 'sho');
     const fb = await answer(page, kyo);
-    check('小学生モード: 目の問題に 巨を書くと 正解にならない', !/せいかい|正解/.test(fb), fb.slice(0, 80));
+    check('小学生モード: 目の問題に 巨を書くと 「ざんねん」になる', /ざんねん|残念/.test(fb) && /ちがう かんじ|違う 漢字/.test(fb), fb.slice(0, 80));
     const kinds = () => page.evaluate(() => window.KanjiCanvas.refPatterns.filter((p) => p[3] === 'kvg' && p[0] === '巨').length);
     const n0 = await kinds();
     await page.context().close();
@@ -1188,29 +1188,36 @@ async function main() {
     const n1 = await p2.evaluate(() => window.KanjiCanvas.refPatterns.filter((p) => p[3] === 'kvg' && p[0] === '巨').length);
     check('似た字の手本は 漢検モードで 二重にならない', n0 === 5 && n1 === 5 && !p2.errors.length, [n0, n1] + p2.errors.join());
     await p2.context().close();
-  })(), (async () => {
-    // 読みの問題: 「柁（かじ）」の選択肢に、もう一つの正しい読み「だ」が 混ざらない（音読みは データではカタカナ）
-    const page = await open('kanken');
+  })(), ...[
+    // 読みの問題: 選択肢に、もう一つの正しい読みが 混ざらない
+    ['柁', 'かじ', 'だ', 11, { 柁: 'かじ', 楕: 'だ', 鎗: 'やり', 馴: 'じゅん', 禎: 'てい' }, '問題データにある読み（音読みは カタカナ）'],
+    ['家', 'いえ', 'うち', 2, { 家: 'いえ', 内: 'うち', 池: 'いけ', 星: 'ほし', 船: 'ふね', 谷: 'たに' }, '辞書にだけある読み']
+  ].map(async ([ch, right, also, level, keep, name]) => {
+    const page = await open('kanken', { serviceWorkers: 'block' });   // とっておいたファイルではなく、下で差しかえた問題を使う
+    await page.addInitScript(() => { for (let n = 7 * +(new URLSearchParams(location.search).get('k') || 0); n > 0; n--) Math.random(); });   // 回ごとに 出題の順を変える
     await page.waitForFunction(() => !document.querySelector('#loadstate').textContent);
-    await page.context().route(/q\/11\.js/, async (r) => {
+    let pool = 0;
+    await page.context().route(new RegExp('q/' + level + '\\.js'), async (r) => {
       const res = await r.fetch(), s = await res.text(), i = s.indexOf('{"grade"'), d = JSON.parse(s.slice(i).trim().replace(/;$/, ''));
-      const keep = { 柁: 'かじ', 楕: 'だ', 鎗: 'やり', 馴: 'じゅん', 禎: 'てい' };
       d.questions = d.questions.filter((q) => q.tokens.some((t) => t.b !== undefined && keep[t.b] === t.r));
+      pool = new Set(d.questions.map((q) => q.tokens.find((t) => t.b !== undefined).r)).size;
       await r.fulfill({ response: res, body: s.slice(0, i) + JSON.stringify(d) + ';' });
     });
+    if (level < 7) await page.click('#modeSw button[data-m=sho]');
     let seen = 0, bad = 0;
     for (let k = 0; k < 6; k++) {
-      await page.goto(base + '?k=' + k + '#quiz'); await page.click('#qList .grade[data-g="11"]'); await page.click('#qStart'); await page.waitForSelector('#v-quizrun:not([hidden])', { timeout: 60000 });
+      await page.goto(base + '?k=' + k + '#quiz'); await page.click(`#qList .grade[data-g="${level}"]`); await page.click('#qStart'); await page.waitForSelector('#v-quizrun:not([hidden])', { timeout: 60000 });
       for (let i = 0; i < 6 && await page.locator('#v-quizrun').isVisible(); i++) {
         const [q, c] = await page.evaluate(() => [document.querySelector('#v-quizrun').textContent, [...document.querySelectorAll('#qChoices .choice')].map((b) => b.textContent.trim())]);
-        if (/柁|かじ/.test(q.replace(c.join(''), '')) && c.includes('かじ') && q.includes('柁')) { seen++; if (c.includes('だ')) bad++; break; }
+        if (c.includes(right) && q.includes(ch)) { seen++; if (c.includes(also)) bad++; break; }
         await page.click('#qChoices .choice >> nth=0');
         if (await page.locator('.choice.bad').count()) await page.click('#qNext'); else await page.waitForTimeout(1100);
       }
     }
-    check('読みの問題: その字の ほかの正しい読みが 選択肢に混ざらない', seen >= 4 && !bad && !page.errors.length, [seen, bad] + page.errors.join());
+    const errs = page.errors.filter((e) => !/reading 'waiting'/.test(e));   // Service Worker を 止めたときだけ出る
+    check(`読みの問題: 「${ch}」の ほかの正しい読み「${also}」が 選択肢に混ざらない（${name}）`, seen >= 4 && pool >= 5 && !bad && !errs.length, [seen, bad, pool] + errs.join());
     await page.context().close();
-  })()]);
+  })]);
 }
 
 main()
