@@ -196,6 +196,9 @@ body.dlg-open { overflow: hidden; }
 .qc { display: inline-flex; flex-direction: column; align-items: center; }
 .qr { font-size: .42em; line-height: 1.35; font-family: var(--font-ui); color: var(--muted); letter-spacing: .04em; white-space: nowrap; min-height: 1.35em; padding: 0 .05em; }
 .qk { line-height: 1.2; white-space: nowrap; }
+/* 1つのまとまりが 画面の幅より長いときだけ、まとまりの中で 折り返す（問題文と 結果の一覧） */
+.qtext .qw, .ritem .qw { flex-wrap: wrap; }
+.qtext .qk:not(.mb), .ritem .qk:not(.mb) { white-space: normal; }
 .qtext { font-size: clamp(1.6rem, 4.2vw, 2.6rem); font-family: var(--font-kanji); }
 .blank { display: inline-block; width: 1.1em; height: 1.1em; border: 3px solid var(--accent); border-radius: 8px; vertical-align: middle; background: var(--accent-soft); box-sizing: border-box; }
 /* 手本が読めないときの知らせ（書く枠の下。ボタンに重ねない） */
@@ -315,8 +318,6 @@ body.dlg-open { overflow: hidden; }
   #v-quizrun #qFb .verdict { font-size: 1.05rem; }
   /* せまい横向きでも、文が 書く枠の下に かくれないように 折り返す */
   #v-test .qtext { font-size: clamp(1.2rem, 3.8vw, 2rem); }
-  #v-test .qtext .qw { flex-wrap: wrap; }
-  #v-test .qtext .qk:not(.mb) { white-space: normal; }
   #v-test .fb .practice { white-space: normal; font-size: .95rem; line-height: 1.3; }
 }
 @media (max-height: 340px) and (orientation: landscape) { #v-test .controls .btn { min-height: 42px; } }
@@ -411,7 +412,7 @@ body.practicing #tNextRow { position: static; }
 .dnav .btn:disabled { background: var(--surface); border-color: var(--line); color: var(--muted); }
 .dword { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 .dword .lb { color: var(--muted); font-size: .85rem; }
-.dword .w { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.dword .w { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }   /* 読みが 長い言葉は、読みを 次の行へ */
 .dword b { font-family: var(--font-kanji); font-size: 1.5rem; font-weight: 400; }
 .dword b i { color: var(--accent); font-style: normal; font-weight: 700; }
 .dword small { color: var(--muted); }
