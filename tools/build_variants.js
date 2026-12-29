@@ -37,7 +37,7 @@ for (const ch of '遜遡謎餌餅') {
   const p = R.makePattern(ch, K.loadKVG(ch, 'Hyougai'), box);
   list.push([ch, p[1], p[2].map((s) => s.map((q) => [Math.round(q[0]), Math.round(q[1])]))]);
 }
-const LOOK = '且乏了互享充克冒卓召吉含呂呈堤壱宜寛寡崖巨忌忍怠恵患慕慮拒掌揚敢旦更析涼漠漬狩瓦甲眉窒篤糾索累肌臭般芋芝茎蓄薦蛮訃貞貢貪貫酪隻雷駄駆騎騒鶏';
+const LOOK = '丈且乏了互享充克冒卑卓厄召吉含呂呈堤墨壱宜寛寡崖巨忌忍怠恵患慕慮拒掌揚敢旦暦更析泊涼湿漠漬狩瓦甲眉窒篤糾索累肌肯臭般芋芝芳茎蓄薦薫蛮訃貞貢貪貫酪隻雷駄駆騎騒鶏';
 require('../vendor/kanjivg-refs/kvg-refs-mid.js');
 const look = window.POPKANJI_KVG_REFS_MID.filter((p) => LOOK.includes(p[0]));
 fs.writeFileSync(out, '/*\n * よくある書き方の手本（tools/build_variants.js で作成）\n * KanjiVG (c) Ulrich Apel の筆画データを書きかえて作成。CC BY-SA 3.0\n */\n' +

@@ -221,7 +221,9 @@ Python 3 と Playwright（`npm install -g playwright` と `npx playwright instal
 
 - KanjiCanvas の手本（ref-patterns.js）は、書き出すときに小数を1けたに丸める（6.7MB → 2.2MB、gzip で 2.4MB → 0.7MB）。元のファイルはそのまま残す。全常用漢字2136サンプルで判定は1つも変わらない（`node tools/minify_check.js <kanjivg/kanji> build/vendor/kanjicanvas/ref-patterns.js`）
 - よくある書き方の手本 `vendor/kanjivg-refs/kvg-refs-variants.js`（`tools/build_variants.js` で作成）。五: 2画目が下まで長い形が 王 に読まれていた。遜遡謎餌餅: 許容字形（KanjiVG の Hyougai）。五の効果:送ってもらった記録の五 7つが まちがい 5 → 0（正解5・書き直し2）。小学校の字3078サンプルで判定の変化なし
-- 小学生モードの似た字: 同じ `kvg-refs-variants.js` に、小学校の字と読まれやすい中学の字69字の手本（`POPKANJI_KVG_REFS_LOOK`、約240KB）を入れている。目に巨、計に訃 などが「せいかい」になっていたため。漢検モードで中学の手本（kvg-refs-mid.js）を読んだら使わない。くずした線（字ごとに1回）で、誤って正解になる組は 少しくずし 35 → 3、大きくくずし 60 → 16。
+- 小学生モードの似た字: 同じ `kvg-refs-variants.js` に、小学校の字と読まれやすい中学の字79字の手本（`POPKANJI_KVG_REFS_LOOK`、約270KB）を入れている。目に巨、計に訃 などが「せいかい」になっていたため。漢検モードで中学の手本（kvg-refs-mid.js）を読んだら使わない。くずした線（字ごとに1回）で、誤って正解になる組は 少しくずし 35 → 3、大きくくずし 60 → 16。
+- 目の問題の巨: 読み取りの1位が目でも、折れた線が上下の横線からはなれて まん中だけにあれば 巨とみて まちがいにする（js/recognizer.js の `kyoGap`・`shapeVeto`）。くずした巨は 少しくずし 1500/1500・大きくくずし 1396/1500 を見つけ、くずした目 3000 では 0。
+- 読みの問題の選択肢: その字のほかの正しい読みは出さない。問題データにある読みに加えて、辞書（JMdict・KANJIDIC2、EDRDG、CC BY-SA 4.0）にある読みも `data/other-readings.json` で外す（家の「うち」など。`python3 tools/build_other_readings.py <jamdict.db>` で作成、build.sh が q/*.js に入れる）。問題を直したら作りなおす。
 - 1画ずつ「折れの数」を比べて決める方法も試したが、雑に書いた別の字を正解にしてしまう例（陸→陵 など）が出たので入れていない
 
 ## 漢字の練習（2026-11-12）

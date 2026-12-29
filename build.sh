@@ -20,7 +20,11 @@ g.update(json.load(open('data/kanken-levels.json'))['kanji'])
 qchars = {k: ''.join(v['kanji'].keys()) for k, v in out.items()}
 open('js/grades.js', 'w').write('// 1〜6: 学年別漢字配当表（文部科学省、2020年度施行）、7〜10: 中学の字を漢検4級・3級・準2級・2級に分けたもの。build.sh が作成\nwindow.POPKANJI_GRADES = ' + json.dumps(g, ensure_ascii=False) + ';\n' +
   '// 問題のある字（学年・級ごと、問題データの順）。問題そのものは q/<学年>.js にあり、使うときに読む\nwindow.POPKANJI_QCHARS = ' + json.dumps(qchars, ensure_ascii=False) + ';\n')
+# 読みの問題の選択肢に出さない ほかの読み（tools/build_other_readings.py）
+other = json.load(open('data/other-readings.json'))
 for k, d in out.items():
+    for c, v in d['kanji'].items():
+        if c in other: v['other'] = other[c]
     open(os.path.join(qdir, k + '.js'), 'w').write('// 問題データ ' + k + '（data/questions/g' + k + '.json から build.sh が作成）\n// 熟語: JMdict (EDRDG, CC BY-SA 4.0) の共通語から選定 / 文: Pop-Kanji で作成\n(window.POPKANJI_QUESTIONS = window.POPKANJI_QUESTIONS || {})[' + json.dumps(k) + '] = ' + json.dumps(d, ensure_ascii=False, separators=(',', ':')) + ';\n')
 PY
 # バージョン（日時）。js の URL に ?v= を付け、更新したとき古いファイルがキャッシュから使われないようにする
