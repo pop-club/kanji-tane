@@ -1242,6 +1242,23 @@ async function main() {
     if (times === 1) check(name + ' のあとの正解は 記録に入る', !!rec && rec.status !== 'weak' && !errs.length, [JSON.stringify(rec), errs].join());
     await page.context().close();
   }));
+  await Promise.all([['11', '棲', '栖', false], ['12', '鐵', '鉄', true]].map(async ([lv, ch, alt, word]) => {
+    const page = await open('kanken', { serviceWorkers: 'block' });
+    await page.context().route(/js\/grades\.js/, async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, body: await res.text() + `;window.POPKANJI_QCHARS["${lv}"]="${ch}";` }); });
+    await page.goto(base + '?alt2#grade'); if (word) await page.click('#gKind button[data-kind=word]');
+    await page.click(`#gList .grade[data-g="${lv}"]`); await page.click('#gStart'); await ready(page, '#tPad', '#v-test:not([hidden])');
+    let fb = '';
+    if (word) { await write(page, '#tPad', await strokesOf(page, alt)); await page.click('#tAnswer'); } else fb = await answer(page, await strokesOf(page, alt));
+    if (!word) {   // 書いた字も 同じ級の字
+      check(`「${ch}」の問題に 同じ級の「${alt}」 → 「この級の字で」と言わない`, /その字でも合うよ/.test(fb) && /別の字を書いてみよう/.test(fb) && !/この級/.test(fb), fb.slice(0, 120));
+      fb = await answer(page, await strokesOf(page, alt));
+      check('2回め →「この問題の字はこれです」', /この問題の字はこれです/.test(fb) && !/この級/.test(fb), fb.slice(0, 120));
+    } else {
+      fb = await answer(page, await strokesOf(page, '道', true));
+      check('熟語: ほかの字と となりの字の画数ちがい → 両方 知らせる', /1字目は、その字でも合うよ/.test(fb) && /21画/.test(fb) && /2字目は *12画/.test(fb) && await page.locator('#tNext').isHidden(), fb.slice(0, 160));
+    }
+    await page.context().close();
+  }));
 }
 
 main()

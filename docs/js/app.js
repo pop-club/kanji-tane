@@ -1215,8 +1215,13 @@
     return j.result === 'wrong' || !ok(ch) ? top : null;   // 出題の字とも 読めるとき（僅差）は、いつもの 書き直し
   }
   function otherTitle() { return K('その [字:じ]でも [合:あ]うよ'); }
-  function otherHint(ch) { return K('この [級:きゅう]の [字:じ]で [書:か]いてみよう') + (STD_STROKES[ch] ? '（' + STD_STROKES[ch] + K('[画:かく]）') : ''); }
-  function otherEnd() { return K('[間違:まちが]いには しません。この [級:きゅう]で [覚:おぼ]える [字:じ]は これです。'); }
+  // 書いた字も 同じ級のとき（棲の問題に 栖 など）は「この級の字」と言わない。画数が同じときは、画数でなく 形がちがうことを伝える
+  function otherHint(ch, other) {
+    var n = STD_STROKES[ch], same = GRADE_OF[other] === GRADE_OF[ch];
+    return (same ? K('ここでは、[同:おな]じ [意味:いみ]の [別:べつ]の [字:じ]を [書:か]いてみよう') : K('この [級:きゅう]の [字:じ]で [書:か]いてみよう')) +
+      (!n ? '' : n === STD_STROKES[other] ? '（' + K('[画数:かくすう]は [同:おな]じで [形:かたち]が ちがうよ') + '）' : '（' + n + K('[画:かく]）'));
+  }
+  function otherEnd(ch, other) { return K('[間違:まちが]いには しません。') + (GRADE_OF[other] === GRADE_OF[ch] ? K('この [問題:もんだい]の [字:じ]は これです。') : K('この [級:きゅう]で [覚:おぼ]える [字:じ]は これです。')); }
   $('tUndo').onclick = function () { pad.undo(); };
   $('tClear').onclick = function () { pad.clear(); };
   $('tAnswer').onclick = function () {
@@ -1230,11 +1235,12 @@
     if (other) {   // まちがいには しない。1回めは 書き直し、2回めは 答えを見せて 記録に入れない
       if (!it.otherSeen) {
         it.otherSeen = true;
-        feedback('retry', otherTitle(), otherHint(it.ch), false, false, [it.ch]);
+        feedback('retry', otherTitle(), otherHint(it.ch, other), false, false, [it.ch]);
         pad.setGhost(null); pad.clear();
       } else {
         it.other = other;
-        feedback('recog', otherTitle(), otherEnd(), true, false);
+        it.top = cands.slice(0, 5).map(function (c) { return c.char; }).join('');
+        feedback('recog', otherTitle(), otherEnd(it.ch, other), true, false);
         finishItem('recog');
       }
       return;
@@ -1313,7 +1319,7 @@
       if (q.main) it.top = c.slice(0, 5).map(function (x) { return x.char; }).join('');
     });
     var bad = it.parts.filter(function (q) { return !q.ok; });
-    var other = bad.filter(function (q) { return q.other; })[0], again = other && it.otherSeen;
+    var other = bad.filter(function (q) { return q.other; })[0], again = other && it.otherSeen && !bad.some(function (q) { return q.mismatch && !q.hinted; });
     if (other) it.otherSeen = true;
     var names = function (l) { return l.map(function (q) { return (it.parts.indexOf(q) + 1) + K('[字:じ][目:め]'); }).join('・'); };
     if (!bad.length) {
@@ -1328,12 +1334,12 @@
       var hinted = bad.filter(function (q) { return q.mismatch; });
       var hint = hinted.map(function (q) { return (it.parts.indexOf(q) + 1) + K('[字:じ][目:め]は ') + STD_STROKES[q.ch] + K('[画:かく]'); }).join('、');
       var orderChars = hinted.map(function (q) { return q.ch; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
-      if (other) feedback('retry', names([other]) + 'は、' + otherTitle(), otherHint(other.ch) + (bad.length > 1 ? '。' + names(bad.filter(function (q) { return q !== other; })) + K('も もう[一度:いちど]') : ''), false, false, [other.ch].concat(orderChars));
+      if (other) feedback('retry', names([other]) + 'は、' + otherTitle(), otherHint(other.ch, other.other) + (hint ? '。' + hint : '') + (bad.length > 1 ? '。' + names(bad.filter(function (q) { return q !== other; })) + K('も もう[一度:いちど]') : ''), false, false, [other.ch].concat(orderChars));
       else feedback('retry', names(bad) + K('を もう[一度:いちど] ていねいに [書:か]いてね'), hint ? hint + K('で [書:か]いてみよう') : K('うまく [読:よ]み[取:と]れなかったよ（') + it.tries + ' / ' + MAX_RETRY + '）', false, false, orderChars.length ? orderChars : null);
       pad.setGhost(bad[0].ghost, bad[0].ghostSize); pad.clear(); showCount(0); updateAnswerBtn();
     } else if (bad.every(function (q) { return q.res === 'retry' && !(q.mismatch && q.hinted); })) {
       if (other) it.other = other.other;
-      feedback('recog', other ? otherTitle() : K('[読:よ]み[取:と]れませんでした'), other ? otherEnd() : K('[間違:まちが]いには しません。[答:こた]えは この [言葉:ことば]です。'), true, false);
+      feedback('recog', other ? otherTitle() : K('[読:よ]み[取:と]れませんでした'), other ? otherEnd(other.ch, other.other) : K('[間違:まちが]いには しません。[答:こた]えは この [言葉:ことば]です。'), true, false);
       finishItem('recog');
     } else if (bad.every(function (q) { return q.res === 'retry'; })) {
       feedback('wrong', K('[画数:かくすう]が [合:あ]わなかったよ'), names(bad.filter(function (q) { return q.mismatch; })) + K('を また [練習:れんしゅう]しよう。[答:こた]えは この [言葉:ことば]です。'), true, true);
@@ -1832,7 +1838,7 @@
   var PILL = { correct: '[正解:せいかい]', wrong: '[間違:まちが]い', recog: '[読:よ]み[取:と]れず' };
   // まちがえた問題で、書けなかった字。熟語では、最後に書いたときに 書けていなかった字を ぜんぶ（書かずに「わからない」なら 出題の字だけ）
   function missedChars(x) {
-    var list = (x.parts || []).filter(function (p) { return p.res ? p.res !== 'correct' : p.main && x.rec === 'wrong'; });
+    var list = (x.parts || []).filter(function (p) { return p.other && x.rec !== 'wrong' ? false : p.res ? p.res !== 'correct' : p.main && x.rec === 'wrong'; });
     return list.length ? uniq(list.map(function (p) { return p.ch; })) : [x.ch];
   }
   // プリント用。問題のない字（嬋娟の「娟」など）しか なければ、出題の字の問題（その熟語が入っている）にする

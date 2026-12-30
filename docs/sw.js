@@ -8,11 +8,11 @@
  *  - ほかのサイトへの通信（判定ミスの報告 script.google.com など）には さわらない（いつも通信する）
  */
 'use strict';
-var VERSION = '2026.12.29-2247';
+var VERSION = '2026.12.30-0858';
 var SHELL = 'kt-shell-' + VERSION, RUN = 'kt-run-' + VERSION;
 var V = '?v=' + VERSION;
 // index.html の <script src> （build.sh が index.html から取り出す。?v= 付き）
-var PAGE_JS = ["vendor/kanjicanvas/kanji-canvas.js?v=2026.12.29-2247","js/joyo.js?v=2026.12.29-2247","js/recognizer.js?v=2026.12.29-2247","js/store.js?v=2026.12.29-2247","js/pad.js?v=2026.12.29-2247","js/stroke-counts.js?v=2026.12.29-2247","js/grades.js?v=2026.12.29-2247","js/app.js?v=2026.12.29-2247"];
+var PAGE_JS = ["vendor/kanjicanvas/kanji-canvas.js?v=2026.12.30-0858","js/joyo.js?v=2026.12.30-0858","js/recognizer.js?v=2026.12.30-0858","js/store.js?v=2026.12.30-0858","js/pad.js?v=2026.12.30-0858","js/stroke-counts.js?v=2026.12.30-0858","js/grades.js?v=2026.12.30-0858","js/app.js?v=2026.12.30-0858"];
 // あとから読むもの（app.js の loadScript と同じ URL）
 var LATER_JS = ['vendor/kanjicanvas/ref-patterns.js', 'vendor/kanjivg-refs/kvg-refs.js', 'vendor/kanjivg-refs/kvg-refs-variants.js',
   'q/1.js', 'q/2.js', 'q/3.js', 'q/4.js', 'q/5.js', 'q/6.js'].map(function (u) { return u + V; });
@@ -21,7 +21,7 @@ var NAV_TIMEOUT = 6000;
 
 // 頼んだファイルが本当に届いたか。学校のフィルターや Wi-Fi の案内ページが 代わりに返ることがあり、それは とっておかない
 // js は 大きさも くらべる（空や 途中までのファイルを とっておくと、次の版まで 直らないため）
-var SIZES = {"js/app.js":154823,"js/extra-samples.js":121,"js/grades.js":36804,"js/joyo.js":6513,"js/pad.js":5781,"js/recognizer.js":23670,"js/store.js":5726,"js/stroke-counts.js":18721,"q/1.js":48183,"q/10.js":132555,"q/11.js":431954,"q/12.js":824657,"q/2.js":91610,"q/3.js":117781,"q/4.js":120124,"q/5.js":119369,"q/6.js":117145,"q/7.js":228390,"q/8.js":205537,"q/9.js":245413,"vendor/kanjicanvas/kanji-canvas.js":34161,"vendor/kanjicanvas/ref-patterns.js":2152473,"vendor/kanjivg-refs/kvg-refs-11.js":3250656,"vendor/kanjivg-refs/kvg-refs-12.js":8167528,"vendor/kanjivg-refs/kvg-refs-mid.js":4012013,"vendor/kanjivg-refs/kvg-refs-variants.js":275858,"vendor/kanjivg-refs/kvg-refs.js":3337941};
+var SIZES = {"js/app.js":155709,"js/extra-samples.js":121,"js/grades.js":36804,"js/joyo.js":6513,"js/pad.js":5781,"js/recognizer.js":23670,"js/store.js":5726,"js/stroke-counts.js":18721,"q/1.js":48183,"q/10.js":132555,"q/11.js":434399,"q/12.js":832454,"q/2.js":91610,"q/3.js":117781,"q/4.js":120124,"q/5.js":119369,"q/6.js":117145,"q/7.js":228390,"q/8.js":205537,"q/9.js":245413,"vendor/kanjicanvas/kanji-canvas.js":34161,"vendor/kanjicanvas/ref-patterns.js":2152473,"vendor/kanjivg-refs/kvg-refs-11.js":3250656,"vendor/kanjivg-refs/kvg-refs-12.js":8167528,"vendor/kanjivg-refs/kvg-refs-mid.js":4012013,"vendor/kanjivg-refs/kvg-refs-variants.js":275858,"vendor/kanjivg-refs/kvg-refs.js":3337941};
 function good(url, r) {
   var type = (r && r.headers.get('content-type')) || '';
   if (!r || !r.ok || r.type !== 'basic' || /text\/html/i.test(type)) return Promise.resolve(false);
